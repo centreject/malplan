@@ -47,6 +47,7 @@ function nearestDate(item: Item, today: IsoDate): IsoDate | undefined {
       // An ended series opens on its last real occurrence: its end date need not be one ("10/12까지 매주 수요일").
       return firstOccurrence(item.when.rule, from, lookaheadDays(item.when.rule, LOOKAHEAD_DAYS)) ?? lastDate(item) ?? item.when.rule.start;
     }
+
     case "none":
       return undefined;
   }
