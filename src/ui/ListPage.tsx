@@ -4,6 +4,7 @@ import { ItemMenu } from "./ContextMenu";
 import type { IsoDate, Weekday } from "../domain/date";
 import type { Category, Item } from "../domain/item";
 import { groupRecurring, taskSections, type RecurringGroup, type TaskEntry } from "../domain/lists";
+import { doneKey } from "../domain/schedule";
 import { shortDate, timeLabel, weekdayName } from "./format";
 import { CategoryTag, CheckButton } from "./parts";
 
@@ -13,7 +14,7 @@ type ListPageProps = {
   today: IsoDate;
   weekStart: Weekday;
   onEdit: (item: Item, date?: IsoDate) => void;
-  onToggle: (item: Item, date: string) => void;
+  onToggle: (item: Item, date: IsoDate | undefined) => void;
   onEndSeries: (item: Item) => void;
   onDelete: (item: Item) => void;
   onAddRecurring: () => void;
@@ -53,7 +54,11 @@ function TaskList({ items, categories, today, onEdit, onToggle }: ListPageProps)
     <ul className="list-rows">
       {entries.map(({ item, date }) => (
         <li key={`${item.id}@${date ?? ""}`} className={`list-row ${tone}`}>
-          <CheckButton title={item.title} done={done} onToggle={() => onToggle(item, date ?? "done")} />
+          {doneKey(item, date) !== undefined ? (
+            <CheckButton title={item.title} done={done} onToggle={() => onToggle(item, date)} />
+          ) : (
+            <span style={{ width: 22 }} aria-hidden="true" />
+          )}
           <span className="list-date num">{date === undefined ? "—" : `${shortDate(date)} ${weekdayName(date)}`}</span>
           <button type="button" className="list-title item-open" onClick={() => onEdit(item, date)} onContextMenu={(event) => openMenu(event, item, date)}>
             {item.title}

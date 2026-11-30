@@ -11,6 +11,16 @@ export type RecurringGroup = { key: string; label: string; entries: RecurringEnt
 
 const LOOKAHEAD_DAYS = 800;
 
+const MAX_LOOKAHEAD_DAYS = 366 * 20;
+
+/** Wide enough to find upcoming occurrences for multi-year intervals (e.g. every 2 or 3 years). */
+export function lookaheadDays(rule: Recurrence, minimum = LOOKAHEAD_DAYS): number {
+  const interval = rule.interval ?? 1;
+  const span = rule.freq === "yearly" ? interval * 366 : rule.freq === "monthly" ? interval * 31 : rule.freq === "weekly" ? interval * 7 : interval;
+
+  return Math.min(Math.max(minimum, span * 2), MAX_LOOKAHEAD_DAYS);
+}
+
 /**
  * Recurring items grouped by when they happen: daily, each weekday (an item on 월·수 shows in both),
  * day N of the month, nth weekday of the month, yearly date. `ended` lists finished series instead.
@@ -66,7 +76,9 @@ function groupKeys(rule: Recurrence, weekStart: Weekday): [string, string, numbe
 }
 
 function nextOccurrence(rule: Recurrence, today: IsoDate): IsoDate | undefined {
-  return firstOccurrence(rule, today, LOOKAHEAD_DAYS);
+  const from = rule.start > today ? rule.start : today;
+
+  return firstOccurrence(rule, from, lookaheadDays(rule));
 }
 
 export type TaskEntry = { item: Item; date: IsoDate | undefined };
@@ -75,6 +87,10 @@ export type TaskSections = Record<"overdue" | "today" | "upcoming" | "undated" |
 
 function byDate(a: TaskEntry, b: TaskEntry): number {
   return (a.date ?? "").localeCompare(b.date ?? "");
+}
+
+function byUpcomingDate(a: TaskEntry, b: TaskEntry): number {
+  return (a.date ?? "9999").localeCompare(b.date ?? "9999");
 }
 
 /** Every task, sorted into the list page's sections. Events are left out. */
@@ -104,14 +120,19 @@ export function taskSections(items: Item[], today: IsoDate): TaskSections {
     } else if (next !== undefined) {
       sections.upcoming.push({ item, date: next });
     } else if (missed.length === 0) {
-      sections.done.push({ item, date: lastDate(item) });
+      // An endless recurring task never finishes: if no occurrence falls inside the lookahead window, keep it upcoming.
+      if (item.when.kind === "recurring" && item.when.rule.until === undefined) {
+        sections.upcoming.push({ item, date: undefined });
+      } else {
+        sections.done.push({ item, date: lastDate(item) });
+      }
     }
   }
 
   return {
     overdue: sections.overdue.toSorted(byDate),
     today: sections.today,
-    upcoming: sections.upcoming.toSorted(byDate),
+    upcoming: sections.upcoming.toSorted(byUpcomingDate),
     undated: sections.undated,
     done: sections.done.toSorted((a, b) => -byDate(a, b)),
   };
@@ -124,8 +145,12 @@ function upcomingDate(item: Item, today: IsoDate): IsoDate | undefined {
       return item.when.date >= today && !isDone(item, undefined) ? item.when.date : undefined;
     case "range":
       return item.when.end >= today && !isDone(item, undefined) ? (item.when.start > today ? item.when.start : today) : undefined;
-    case "recurring":
-      return firstOccurrence(item.when.rule, today, LOOKAHEAD_DAYS, (d) => !isDone(item, d));
+    case "recurring": {
+      const from = item.when.rule.start > today ? item.when.rule.start : today;
+
+      return firstOccurrence(item.when.rule, from, lookaheadDays(item.when.rule), (d) => !isDone(item, d));
+    }
+
     case "none":
       return undefined;
   }

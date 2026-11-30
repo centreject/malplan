@@ -64,3 +64,15 @@ test("an ended series opens on its last real occurrence, and a checklist step is
   expect(searchItems([ended], "ended", "2026-11-19")[0]?.date).toBe("2026-10-07");
   expect(searchItems([ended], "여권", "2026-11-19")).toHaveLength(1);
 });
+
+test("multi-year and far-future repeating items rank as upcoming, not past", () => {
+  const biennial = item("검진", { when: { kind: "recurring", rule: { freq: "yearly", interval: 2, month: 5, day: 1, start: "2026-05-01" } } });
+  const farFuture = item("미래 검진", { when: { kind: "recurring", rule: { freq: "monthly", day: 15, start: "2028-06-15" } } });
+  const past = item("지난 검진", { when: { kind: "single", date: "2026-09-01" } });
+
+  expect(searchItems([past, farFuture, biennial], "검진", today).map((r) => [r.item.id, r.date])).toEqual([
+    ["검진", "2028-05-01"],
+    ["미래 검진", "2028-06-15"],
+    ["지난 검진", "2026-09-01"],
+  ]);
+});

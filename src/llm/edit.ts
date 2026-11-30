@@ -40,7 +40,13 @@ function editSchema(categories: Category[]): ReplyJsonSchema {
 
   return {
     type: "object",
-    properties: { title: text, kind: { enum: ["event", "task"] }, category: { enum: categories.map((c) => c.name) }, place: text, note: text },
+    properties: {
+      title: text,
+      kind: { enum: ["event", "task"] },
+      category: categories.length > 0 ? { enum: categories.map((c) => c.name) } : text,
+      place: text,
+      note: text,
+    },
     required: [],
   };
 }

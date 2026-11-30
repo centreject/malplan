@@ -16,7 +16,7 @@ type TodayPaneProps = {
   holiday: string | undefined;
   overdue: OverdueTask[];
   undated: Item[];
-  onToggle: (item: Item, date: string) => void;
+  onToggle: (item: Item, date: IsoDate | undefined) => void;
   /** date = the occurrence clicked, when there is one. */
   onEdit: (item: Item, date?: IsoDate) => void;
   /** The real today (the pane may show another day). */
@@ -149,7 +149,7 @@ export function TodayPane(props: TodayPaneProps) {
               <li key={item.id} className="side-row">
                 <button type="button" className="side-title item-open" onClick={() => props.onEdit(item)} onContextMenu={(event) => openMenu(event, item)}>{item.title}</button>
                 <CategoryTag category={categoryOf(item)} />
-                <CheckButton title={item.title} done={false} onToggle={() => props.onToggle(item, "done")} />
+                <CheckButton title={item.title} done={false} onToggle={() => props.onToggle(item, undefined)} />
               </li>
             ))}
           </ul>

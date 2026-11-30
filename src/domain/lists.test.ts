@@ -111,4 +111,29 @@ describe("taskSections", () => {
 
     expect(taskSections([ended], today).done).toEqual([{ item: ended, date: "2026-09-30" }]);
   });
+
+  test("an endless repeating task whose next occurrence is over 800 days away stays upcoming, never done", () => {
+    const triennial = item("license", {
+      when: rec({ start: "2026-10-01", freq: "yearly", interval: 3, month: 10, day: 1 }),
+      done: ["2026-10-01"],
+    });
+
+    const farStart = item("future", {
+      when: rec({ start: "2030-05-01", freq: "monthly", day: 1 }),
+    });
+
+    const veryFar = item("quarter-century", {
+      when: rec({ start: "2026-10-01", freq: "yearly", interval: 25, month: 10, day: 1 }),
+      done: ["2026-10-01"],
+    });
+
+    const sections = taskSections([veryFar, farStart, triennial], today);
+
+    expect(sections.done).toEqual([]);
+    expect(sections.upcoming.map((e) => [e.item.id, e.date])).toEqual([
+      ["license", "2029-10-01"],
+      ["future", "2030-05-01"],
+      ["quarter-century", undefined],
+    ]);
+  });
 });

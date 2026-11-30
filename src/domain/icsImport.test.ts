@@ -139,4 +139,27 @@ describe("review fixes (2026-11-19)", () => {
     // 2026-03-08 03:30 in New York is EDT (UTC-4): 07:30 UTC, 16:30 in Seoul.
     expect(parseIcs(calendar("DTSTART;TZID=America/New_York:20260308T033000"), "Asia/Seoul", "c").items[0]?.time).toEqual({ kind: "exact", start: { hour: 16, minute: 30 } });
   });
+
+  test("malplan's own timed range keeps its range shape and task kind on round-trip", () => {
+    const timedRange = item("workshop", {
+      kind: "task",
+      when: { kind: "range", start: "2026-11-20", end: "2026-11-22" },
+      time: { kind: "exact", start: { hour: 14, minute: 0 }, end: { hour: 16, minute: 0 } },
+    });
+
+    const exported = toIcs([timedRange], "20261118T000000Z");
+
+    expect(exported).toContain("RRULE:FREQ=DAILY;UNTIL=20261122T235959");
+    expect(exported).toContain("X-MALPLAN-RANGE:2026-11-22");
+
+    const back = parseIcs(exported, "Asia/Seoul", "c");
+
+    expect(back.warnings).toEqual([]);
+    expect(back.items[0]).toMatchObject({
+      id: "workshop",
+      kind: "task",
+      when: { kind: "range", start: "2026-11-20", end: "2026-11-22" },
+      time: { kind: "exact", start: { hour: 14, minute: 0 }, end: { hour: 16, minute: 0 } },
+    });
+  });
 });
