@@ -12,8 +12,10 @@ function fake(startResult: "started" | "no-model", failedPolls: number): Fake {
   let polls = 0;
 
   const control: ServerControl = {
-    start: async (cpuOnly) => {
-      calls.push(cpuOnly === true ? "start-cpu" : "start");
+    start: async (cpuOnly, appendLog) => {
+      const suffix = appendLog === true ? "-append" : "";
+
+      calls.push(cpuOnly === true ? `start-cpu${suffix}` : "start");
 
       return startResult === "started" ? CONNECTION : "no-model";
     },
@@ -177,10 +179,10 @@ describe("createLocalServer", () => {
     const server = createLocalServer(
       {
         ...f.control,
-        start: async (cpuOnly) => {
+        start: async (cpuOnly, appendLog) => {
           cpuMode = cpuOnly === true;
 
-          return f.control.start(cpuOnly);
+          return f.control.start(cpuOnly, appendLog);
         },
         health: async () => (cpuMode ? "ready" : "dead"),
       },
@@ -188,13 +190,13 @@ describe("createLocalServer", () => {
     );
 
     await server.ensure();
-    expect(f.calls).toEqual(["start", "start-cpu"]);
+    expect(f.calls).toEqual(["start", "start-cpu-append"]);
     expect(server.status()).toBe("ready");
 
-    // Remembers CPU mode for the rest of the session so later restarts do not crash Vulkan again.
+    // Remembers CPU mode for the rest of the session so later restarts do not crash Vulkan again or append logs indefinitely.
     await server.stop();
     await server.ensure();
-    expect(f.calls).toEqual(["start", "start-cpu", "stop", "start-cpu"]);
+    expect(f.calls).toEqual(["start", "start-cpu-append", "stop", "start-cpu"]);
   });
 
   it("fails immediately without polling when both GPU and CPU launches exit early", async () => {
@@ -203,7 +205,7 @@ describe("createLocalServer", () => {
 
     await expect(server.ensure()).rejects.toThrow("종료");
     expect(server.status()).toBe("error");
-    expect(f.calls).toEqual(["start", "start-cpu", "stop"]);
+    expect(f.calls).toEqual(["start", "start-cpu-append", "stop"]);
   });
 
   it("a start error after no-model shows as an error", async () => {

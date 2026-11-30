@@ -337,9 +337,10 @@ export async function copyInto(from: Backend, to: Backend): Promise<void> {
 }
 
 /**
- * Two-way merge of diverged snapshots (e.g. two devices compacting offline before syncing through Drive).
+ * Symmetric two-way merge of diverged snapshots (e.g. two devices compacting offline before syncing through Drive).
  * Preserves the higher `seen` watermark per device and the newer `compactedAt`, so entries already folded
- * and tombstone-purged on either side never replay from old logs.
+ * and tombstone-purged on either side never replay from old logs. Untouched starter categories (ts < DEFAULTS_BEFORE)
+ * are kept via LWW so real edits and tombstones still beat them without dropping categories only one snapshot holds.
  */
 export function mergeSnapshots(localText: string, remoteText: string): string {
   const local = checked(parseSnapshot(localText));
@@ -350,9 +351,7 @@ export function mergeSnapshots(localText: string, remoteText: string): string {
     seen.set(device, Math.max(seen.get(device) ?? -Infinity, ts));
   }
 
-  // Drop first-run defaults from the incoming side when local already holds entities, matching copyInto.
-  const incoming = local.entities.length > 0 ? remote.entities.filter(isReal) : remote.entities;
-  const folded = applyChanges(applyChanges(emptyState, local.entities), incoming);
+  const folded = applyChanges(applyChanges(emptyState, local.entities), remote.entities);
 
   const merged: Snapshot = {
     version: 1,

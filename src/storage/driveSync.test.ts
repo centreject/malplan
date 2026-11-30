@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
-import { parseSnapshot } from "./schema";
-import { MemoryBackend, SyncStore } from "./store";
+import { parseSnapshot, type Snapshot } from "./schema";
+import { copyInto, MemoryBackend, mergeSnapshots, SyncStore } from "./store";
 
 /** Drive's appDataFolder in memory. A new md5 per content change, as Drive gives. */
 class FakeDrive implements DriveFiles {
@@ -264,5 +264,59 @@ describe("syncWithDrive", () => {
 
     expect(title(a.store, "old1")).toBe("기존 일정");
     expect(drive.content("log-a.jsonl")).toContain("기존 일정");
+  });
+
+  test("switching to an empty folder with merge keeps unpushed local edits on the next Drive round", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.store.set("item", "i1", "title", "기존 일정");
+    await a.sync();
+
+    // Local edit made offline (not yet pushed to Drive) before switching to a new empty folder with "merge".
+    await a.store.set("item", "i2", "title", "미전송 일정");
+
+    const nextFolder = new MemoryBackend();
+
+    await copyInto(a.folder, nextFolder);
+
+    // Folder switch forgets the Drive watermark but keeps the device id so Drive merges instead of overwriting.
+    await syncWithDrive(nextFolder, drive, "a", {});
+
+    const reopened = new SyncStore(nextFolder, "a", () => 9_000);
+
+    await reopened.load();
+    expect([title(reopened, "i1"), title(reopened, "i2")]).toEqual(["기존 일정", "미전송 일정"]);
+    expect(drive.content("log-a.jsonl")).toContain("미전송 일정");
+  });
+
+  test("mergeSnapshots keeps untouched starter categories from either side symmetrically", () => {
+    const withStarter = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000 },
+      entities: [
+        { ts: 1, device: "a", entity: "category", id: "work", field: "name", value: "회사" },
+        { ts: 5000, device: "a", entity: "item", id: "i1", field: "title", value: "회의" },
+      ],
+    });
+
+    const customOnly = JSON.stringify({
+      version: 1,
+      compactedAt: 6000,
+      seen: { b: 6000 },
+      entities: [
+        { ts: 6000, device: "b", entity: "category", id: "custom", field: "name", value: "직접" },
+      ],
+    });
+
+    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter)).snapshot;
+    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly)).snapshot;
+    const byId = (s: Snapshot) => s.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
+
+    expect(ab.seen).toEqual({ a: 5000, b: 6000 });
+    expect(byId(ab)).toEqual(byId(ba));
+    expect(byId(ab)).toContain('category:work:name="회사"');
+    expect(byId(ab)).toContain('category:custom:name="직접"');
   });
 });

@@ -21,7 +21,7 @@ export type ServerHealth = "ready" | "starting" | "dead";
 /** Process and clock seams; the app passes Tauri and window timers, tests pass fakes. */
 export type ServerControl = {
   /** Starts the process unless it runs; "no-model" when the model file is missing. */
-  start: (cpuOnly?: boolean) => Promise<Connection | "no-model">;
+  start: (cpuOnly?: boolean, appendLog?: boolean) => Promise<Connection | "no-model">;
   stop: () => Promise<void>;
   /** Whether our process is ready, still loading, or already exited. */
   health: (connection: Connection) => Promise<ServerHealth>;
@@ -93,9 +93,9 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
       return true;
     };
 
-    const startOnce = async (cpuOnly: boolean): Promise<Connection | "dead"> => {
+    const startOnce = async (cpuOnly: boolean, appendLog = false): Promise<Connection | "dead"> => {
       // A real start error after "no-model" (the model was installed since) must show, not the old "no-model".
-      const started = await control.start(cpuOnly).catch((error: Error) => {
+      const started = await control.start(cpuOnly, appendLog).catch((error: Error) => {
         set("error");
 
         throw error;
@@ -153,7 +153,7 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
 
       set("starting");
 
-      const fallback = await startOnce(true);
+      const fallback = await startOnce(true, true);
 
       if (fallback !== "dead") {
         forceCpu = true;
@@ -311,9 +311,9 @@ export async function warmUpLocal(
 const StartedSchema = v.object({ port: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535)), key: v.pipe(v.string(), v.minLength(32)) });
 
 const tauriControl: ServerControl = {
-  start: async (cpuOnly = false) => {
+  start: async (cpuOnly = false, appendLog = false) => {
     try {
-      const { port, key } = v.parse(StartedSchema, await invoke("llm_start", { cpuOnly }));
+      const { port, key } = v.parse(StartedSchema, await invoke("llm_start", { cpuOnly, appendLog }));
 
       return { origin: `http://127.0.0.1:${port}`, key };
     } catch (error) {

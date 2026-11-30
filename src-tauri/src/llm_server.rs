@@ -102,9 +102,15 @@ fn new_key() -> Result<String, String> {
 }
 
 /// Start the server unless it already runs, and return where it listens and its key. Errors with
-/// "no-model" when the model is missing. `cpu_only` passes `--device none` as a fallback when Vulkan fails.
+/// "no-model" when the model is missing. `cpu_only` passes `--device none` as a fallback when Vulkan fails,
+/// and `append_log` keeps the failed GPU run's log visible only on that immediate retry.
 #[tauri::command(async)]
-pub fn llm_start(app: AppHandle, state: State<LlmServer>, cpu_only: Option<bool>) -> Result<Connection, String> {
+pub fn llm_start(
+    app: AppHandle,
+    state: State<LlmServer>,
+    cpu_only: Option<bool>,
+    append_log: Option<bool>,
+) -> Result<Connection, String> {
     let mut slot = state.0.lock().map_err(|e| e.to_string())?;
 
     if alive(&mut slot) {
@@ -127,8 +133,8 @@ pub fn llm_start(app: AppHandle, state: State<LlmServer>, cpu_only: Option<bool>
         .join("llama")
         .join(format!("llama-server{}", std::env::consts::EXE_SUFFIX));
     let cpu_only = cpu_only.unwrap_or(false);
-    // Last run's output, for diagnosing an "error" status; append on CPU fallback so the GPU failure stays visible.
-    let log = if cpu_only {
+    // Last run's output, for diagnosing an "error" status; append only on the immediate GPU->CPU fallback so logs do not grow unbounded.
+    let log = if append_log.unwrap_or(false) {
         fs::OpenOptions::new().create(true).append(true).open(dir.join("llama-server.log"))
     } else {
         File::create(dir.join("llama-server.log"))

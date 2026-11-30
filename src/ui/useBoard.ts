@@ -1,7 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ALL_TAB_ID } from "../domain/tabs";
-import { deviceId, loadSyncDir, openBackend, resetDeviceId, saveSyncDir } from "../storage/backends";
+import { deviceId, loadSyncDir, openBackend, saveSyncDir } from "../storage/backends";
 import { connectDrive, disconnectDrive, forgetDriveSync, savedDriveLink, type DriveLink } from "../storage/driveLink";
 import { AuthExpiredError, GOOGLE_CLIENT } from "../storage/googleAuth";
 import { boardChanges, boardFromEntities, boardWrites, reuseUnchanged, type Board } from "../storage/board";
@@ -336,17 +336,6 @@ export function useBoard(seed: () => Board) {
 
       saveSyncDir(next);
       forgetDriveSync();
-
-      if (driveRef.current !== undefined && GOOGLE_CLIENT !== undefined) {
-        // Use a new log file name so an empty or replaced local folder never overwrites the old folder's Drive log.
-        const nextDevice = resetDeviceId();
-        const refreshed = await savedDriveLink(GOOGLE_CLIENT, nextDevice);
-
-        driveAuthExpired.current = false;
-        driveRef.current = refreshed;
-        setDrive(refreshed);
-      }
-
       setReady(false);
       store.current = undefined;
       backend.current = undefined;
