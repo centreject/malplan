@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
-import { MemoryBackend, SyncStore } from "./store";
+import { parseSnapshot, type Snapshot } from "./schema";
+import { copyInto, MemoryBackend, mergeSnapshots, SyncStore } from "./store";
 
 /** Drive's appDataFolder in memory. A new md5 per content change, as Drive gives. */
 class FakeDrive implements DriveFiles {
@@ -55,6 +56,10 @@ class FakeDrive implements DriveFiles {
 
 function title(store: SyncStore, id: string) {
   return store.entities().item.find((record) => record.id === id)?.fields.title;
+}
+
+function snapshotEntries(snapshot: Snapshot): string[] {
+  return snapshot.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
 }
 
 /** One device: its folder, its store and what it last synced. */
@@ -203,5 +208,118 @@ describe("syncWithDrive", () => {
     await a.sync();
 
     expect(await a.folder.read("log-b.jsonl")).toBe("first\n");
+  });
+
+  test("diverged snapshots from two known devices keep the higher seen watermark per device", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    // Both devices start knowing each other via a shared snapshot.
+    const base = JSON.stringify({ version: 1, compactedAt: 1000, seen: { a: 1000, b: 1000 }, entities: [] });
+
+    await a.folder.write("snapshot.json", base);
+    await a.sync();
+    await b.sync();
+
+    // Both compact offline: A advances seen.a to 5000, B advances seen.b to 6000 and purges a deleted item's tombstone.
+    const snapA = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000, b: 1000 },
+      entities: [{ ts: 5000, device: "a", entity: "item", id: "i1", field: "title", value: "치과" }],
+    });
+
+    const snapB = JSON.stringify({
+      version: 1,
+      compactedAt: 6000,
+      seen: { a: 1000, b: 6000 },
+      entities: [{ ts: 6000, device: "b", entity: "item", id: "i2", field: "title", value: "회의" }],
+    });
+
+    await a.folder.write("snapshot.json", snapA);
+    await b.folder.write("snapshot.json", snapB);
+    await b.sync();
+    await a.sync();
+
+    const merged = parseSnapshot((await a.folder.read("snapshot.json")) ?? "").snapshot;
+
+    expect(merged.seen).toEqual({ a: 5000, b: 6000 });
+    expect(merged.compactedAt).toBe(6000);
+    // An old creation line from B at ts=2000 (<= 6000) must stay skipped instead of resurrecting a purged item.
+    await a.folder.write("log-b.jsonl", `${JSON.stringify({ ts: 2000, device: "b", entity: "item", id: "purged", field: "title", value: "유령" })}\n`);
+    await a.store.load();
+    expect(title(a.store, "purged")).toBeUndefined();
+    expect([title(a.store, "i1"), title(a.store, "i2")]).toEqual(["치과", "회의"]);
+  });
+
+  test("first sync without a watermark merges with Drive's existing log for this device instead of overwriting it", async () => {
+    const drive = new FakeDrive();
+    const remoteLine = `${JSON.stringify({ ts: 5000, device: "a", entity: "item", id: "old1", field: "title", value: "기존 일정" })}\n`;
+    const localSeed = `${JSON.stringify({ ts: 1, device: "a", entity: "category", id: "work", field: "name", value: "회사" })}\n`;
+
+    await drive.create("log-a.jsonl", remoteLine);
+
+    const a = device("a", drive);
+
+    await a.folder.write("log-a.jsonl", localSeed);
+    await a.sync();
+    await a.store.load();
+
+    expect(title(a.store, "old1")).toBe("기존 일정");
+    expect(drive.content("log-a.jsonl")).toContain("기존 일정");
+  });
+
+  test("switching to an empty folder with merge keeps unpushed local edits on the next Drive round", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.store.set("item", "i1", "title", "기존 일정");
+    await a.sync();
+
+    // Local edit made offline (not yet pushed to Drive) before switching to a new empty folder with "merge".
+    await a.store.set("item", "i2", "title", "미전송 일정");
+
+    const nextFolder = new MemoryBackend();
+
+    await copyInto(a.folder, nextFolder);
+
+    // Folder switch forgets the Drive watermark but keeps the device id so Drive merges instead of overwriting.
+    await syncWithDrive(nextFolder, drive, "a", {});
+
+    const reopened = new SyncStore(nextFolder, "a", () => 9_000);
+
+    await reopened.load();
+    expect([title(reopened, "i1"), title(reopened, "i2")]).toEqual(["기존 일정", "미전송 일정"]);
+    expect(drive.content("log-a.jsonl")).toContain("미전송 일정");
+  });
+
+  test("mergeSnapshots keeps untouched starter categories from either side symmetrically", () => {
+    const withStarter = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000 },
+      entities: [
+        { ts: 1, device: "a", entity: "category", id: "work", field: "name", value: "회사" },
+        { ts: 5000, device: "a", entity: "item", id: "i1", field: "title", value: "회의" },
+      ],
+    });
+
+    const customOnly = JSON.stringify({
+      version: 1,
+      compactedAt: 6000,
+      seen: { b: 6000 },
+      entities: [
+        { ts: 6000, device: "b", entity: "category", id: "custom", field: "name", value: "직접" },
+      ],
+    });
+
+    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter)).snapshot;
+    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly)).snapshot;
+
+    expect(ab.seen).toEqual({ a: 5000, b: 6000 });
+    expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));
+    expect(snapshotEntries(ab)).toContain('category:work:name="회사"');
+    expect(snapshotEntries(ab)).toContain('category:custom:name="직접"');
   });
 });
