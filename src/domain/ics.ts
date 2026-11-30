@@ -52,10 +52,18 @@ function component(item: Item, stamp: string): string[] {
         ? [`RRULE:FREQ=DAILY;UNTIL=${compact(last)}T235959`]
         : [];
 
-  // A dated task is an event to other calendars; this note lets malplan's own import keep it a task.
-  const kind = item.kind === "task" ? ["X-MALPLAN-KIND:task"] : [];
+  // A dated task is an event to other calendars; these notes let malplan's own import keep kind and timed ranges.
+  const meta: string[] = [];
 
-  return ["BEGIN:VEVENT", ...common, ...kind, ...timing, ...recurrence, "END:VEVENT"];
+  if (item.kind === "task") {
+    meta.push("X-MALPLAN-KIND:task");
+  }
+
+  if (when.kind === "range" && clock !== undefined) {
+    meta.push(`X-MALPLAN-RANGE:${last}`);
+  }
+
+  return ["BEGIN:VEVENT", ...common, ...meta, ...timing, ...recurrence, "END:VEVENT"];
 }
 
 function startClock(item: Item): ClockTime | undefined {

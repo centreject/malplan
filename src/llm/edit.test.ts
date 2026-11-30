@@ -49,4 +49,10 @@ describe("edit by AI", () => {
     expect(Object.keys(schema.properties)).toEqual(["title", "kind", "category", "place", "note"]);
     expect(schema.properties.category).toEqual({ enum: categories.map((c) => c.name) });
   });
+
+  test("when no categories exist, the schema uses a string instead of an invalid empty enum", () => {
+    const { schema } = buildEditPrompt(card, "제목 바꿔", []);
+
+    expect(schema.properties.category).toEqual({ type: "string" });
+  });
 });

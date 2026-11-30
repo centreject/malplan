@@ -76,7 +76,7 @@ export function applyEditCommand(
     next.title = title;
   });
   rest = takeField(rest, NOTE, (note) => {
-    next.note = card.note === "" ? note : `${card.note}\n${note}`;
+    next.note = next.note === "" ? note : `${next.note}\n${note}`;
   });
   rest = takeField(rest, KIND, (kind) => {
     // An undated task has no date to keep; turning it into an event or a dated task is the edit screen's job.

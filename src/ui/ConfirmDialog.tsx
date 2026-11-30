@@ -390,6 +390,9 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
             value={card.categoryId}
             onChange={(event) => set({ categoryId: event.target.value })}
           >
+            {card.categoryId !== NEW_CATEGORY && !categories.some((c) => c.id === card.categoryId) && (
+              <option value={card.categoryId} className="cat-0">미분류</option>
+            )}
             {categories.map((category) => (
               <option key={category.id} value={category.id} className={categoryClass(category)}>{category.name}</option>
             ))}

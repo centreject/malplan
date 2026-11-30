@@ -424,12 +424,16 @@ export default function App() {
   // Memoized: App re-renders every minute and on every dialog change, and overdue walks whole series.
   // Keyed by the ids' text: the 전체 filter builds a new array each render, and a new `visible` array would make the
   // panes' per-day results (remembered per array) start over.
-  const shownKey = shownIds?.join(" ");
+  const shownKey = shownIds === undefined ? undefined : shownIds.join("\0");
 
   const visible = useMemo(() => {
-    const ids = shownKey?.split(" ");
+    if (shownKey === undefined) {
+      return items;
+    }
 
-    return ids === undefined ? items : items.filter((item) => ids.includes(item.categoryId));
+    const ids = shownKey === "" ? [] : shownKey.split("\0");
+
+    return items.filter((item) => ids.includes(item.categoryId));
   }, [items, shownKey]);
 
   const overdue = useMemo(() => overdueTasks(visible, now.today), [visible, now.today]);
@@ -549,7 +553,7 @@ export default function App() {
   };
 
   /** Undoable: a check in 밀린 할 일 or 날짜 없는 할 일 takes the row off the screen. */
-  const toggleDone = (target: Item, date: string) => {
+  const toggleDone = (target: Item, date: IsoDate | undefined) => {
     const key = doneKey(target, date);
 
     if (key === undefined) {
@@ -565,7 +569,9 @@ export default function App() {
           return item;
         }
 
-        return { ...item, done: wasDone ? item.done.filter((d) => d !== key) : [...new Set([...item.done, key])] };
+        const doneNow = item.done.includes(key);
+
+        return { ...item, done: doneNow ? item.done.filter((d) => d !== key) : [...new Set([...item.done, key])] };
       }),
     }));
   };
@@ -632,6 +638,9 @@ export default function App() {
 
     return () => document.removeEventListener("contextmenu", block);
   }, []);
+
+  // The item as it is now: another device's sync or a checklist tick can change it while the detail view stays open.
+  const liveDetail = detail === undefined ? undefined : { item: items.find((item) => item.id === detail.item.id) ?? detail.item, date: detail.date };
 
   return (
     <ItemMenu value={itemMenu}>
@@ -930,15 +939,14 @@ export default function App() {
           onClose={() => setSearchOpen(false)}
         />
       )}
-      {detail !== undefined && (
+      {liveDetail !== undefined && (
         <ItemDetail
-          // The item as it is now: another device's sync or a tick can change it while this stays open.
-          item={items.find((item) => item.id === detail.item.id) ?? detail.item}
-          date={detail.date}
+          item={liveDetail.item}
+          date={liveDetail.date}
           categories={categories}
           commandNote={commandNote}
-          onCommandFocus={() => prestartAi(buildEditPrompt(cardFromItem(detail.item, now.today), "", categories).system)}
-          onCommand={(text) => void runCommand(detail, text)}
+          onCommandFocus={() => prestartAi(buildEditPrompt(cardFromItem(liveDetail.item, now.today), "", categories).system)}
+          onCommand={(text) => void runCommand(liveDetail, text)}
           onClose={() => {
             commandRun.current += 1;
             setCommandNote(undefined);
@@ -948,25 +956,25 @@ export default function App() {
             commandRun.current += 1;
             setCommandNote(undefined);
             setDetail(undefined);
-            openEditor(detail.item, detail.date);
+            openEditor(liveDetail.item, liveDetail.date);
           }}
           onToggle={(key) => {
             commandRun.current += 1;
             setCommandNote(undefined);
             setDetail(undefined);
-            toggleDone(detail.item, key);
+            toggleDone(liveDetail.item, key);
           }}
           onCheck={(index) => {
             const tick = (item: Item): Item => ({ ...item, checklist: (item.checklist ?? []).map((entry, i) => (i === index ? { ...entry, done: !entry.done } : entry)) });
 
             // Only this field, on the item as stored now: a title, a date or another tick changed elsewhere stays.
-            persisted.update((board) => ({ ...board, items: board.items.map((item) => (item.id === detail.item.id ? tick(item) : item)) }));
+            persisted.update((board) => ({ ...board, items: board.items.map((item) => (item.id === liveDetail.item.id ? tick(item) : item)) }));
           }}
           onDelete={() => {
             commandRun.current += 1;
             setCommandNote(undefined);
             setDetail(undefined);
-            act("삭제했습니다", (board) => ({ ...board, items: board.items.filter((item) => item.id !== detail.item.id) }));
+            act("삭제했습니다", (board) => ({ ...board, items: board.items.filter((item) => item.id !== liveDetail.item.id) }));
           }}
         />
       )}

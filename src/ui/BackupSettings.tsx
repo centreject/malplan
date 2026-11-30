@@ -143,8 +143,8 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
           </p>
           {calendar.warnings.length > 0 && (
             <ul className="window-note">
-              {calendar.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
+              {calendar.warnings.map((warning, index) => (
+                <li key={`${index}:${warning}`}>{warning}</li>
               ))}
             </ul>
           )}

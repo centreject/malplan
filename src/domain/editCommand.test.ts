@@ -214,3 +214,10 @@ test("both fields cleared in one request, and a clear is never read as a place",
   expect(both !== undefined && both !== REPEAT_DATE_REFUSAL && both.changes).toEqual(["장소: 3층 회의실 → 없음", "메모: 자료 준비 → 없음"]);
   expect(then !== undefined && then !== REPEAT_DATE_REFUSAL && then.card.place).toBe("");
 });
+
+test("clearing and adding a note in the same request does not revive the cleared note", () => {
+  const withNote: Item = { ...item, note: "예전 메모" };
+  const replaced = applyEditCommand(cardFromItem(withNote, today), "메모 지우고 메모에 노트북 챙기기 추가", today, categories);
+
+  expect(replaced !== undefined && replaced !== REPEAT_DATE_REFUSAL && replaced.card.note).toBe("노트북 챙기기");
+});

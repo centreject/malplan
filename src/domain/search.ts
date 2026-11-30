@@ -1,6 +1,6 @@
 import type { IsoDate } from "./date";
 import type { Category, Item } from "./item";
-import { lastDate } from "./lists";
+import { lastDate, lookaheadDays } from "./lists";
 import { firstOccurrence } from "./schedule";
 
 export type SearchResult = { item: Item; date: IsoDate | undefined };
@@ -41,9 +41,13 @@ function nearestDate(item: Item, today: IsoDate): IsoDate | undefined {
       return item.when.date;
     case "range":
       return item.when.end < today ? item.when.end : item.when.start < today ? today : item.when.start;
-    case "recurring":
+    case "recurring": {
+      const from = item.when.rule.start > today ? item.when.rule.start : today;
+
       // An ended series opens on its last real occurrence: its end date need not be one ("10/12까지 매주 수요일").
-      return firstOccurrence(item.when.rule, today, LOOKAHEAD_DAYS) ?? lastDate(item) ?? item.when.rule.start;
+      return firstOccurrence(item.when.rule, from, lookaheadDays(item.when.rule, LOOKAHEAD_DAYS)) ?? lastDate(item) ?? item.when.rule.start;
+    }
+
     case "none":
       return undefined;
   }

@@ -94,6 +94,12 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
 
   const endProp = props.find((p) => p.name === "DTEND");
   const end = endProp === undefined ? afterDuration(start, props.find((p) => p.name === "DURATION")?.value) : moment(endProp, zone);
+  const rangeEnd = props.find((p) => p.name === "X-MALPLAN-RANGE")?.value.trim();
+
+  if (rangeEnd !== undefined && isRealDate(rangeEnd) && rangeEnd >= start.date) {
+    return { when: { kind: "range", start: start.date, end: rangeEnd }, time: timeOf(start, end) };
+  }
+
   const rrule = props.find((p) => p.name === "RRULE");
 
   if (rrule !== undefined) {
