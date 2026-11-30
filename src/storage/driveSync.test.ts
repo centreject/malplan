@@ -58,6 +58,10 @@ function title(store: SyncStore, id: string) {
   return store.entities().item.find((record) => record.id === id)?.fields.title;
 }
 
+function snapshotEntries(snapshot: Snapshot): string[] {
+  return snapshot.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
+}
+
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
   const folder = new MemoryBackend();
@@ -312,11 +316,10 @@ describe("syncWithDrive", () => {
 
     const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter)).snapshot;
     const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly)).snapshot;
-    const byId = (s: Snapshot) => s.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
 
     expect(ab.seen).toEqual({ a: 5000, b: 6000 });
-    expect(byId(ab)).toEqual(byId(ba));
-    expect(byId(ab)).toContain('category:work:name="회사"');
-    expect(byId(ab)).toContain('category:custom:name="직접"');
+    expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));
+    expect(snapshotEntries(ab)).toContain('category:work:name="회사"');
+    expect(snapshotEntries(ab)).toContain('category:custom:name="직접"');
   });
 });
