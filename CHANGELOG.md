@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.2.21 (2026-11-26)
+## 0.2.22 (2026-11-30)
+
+Replaces 0.2.21, which was built but never published. Includes everything listed under 0.2.21, plus:
+
+- API keys: nothing is deleted from the Credential Manager before the keys have loaded, and keys from an earlier version leave app storage only once they are safely moved.
+- Google Drive sync: snapshots merged from two devices keep each device's progress; a device reconnecting merges its log with the one on Drive instead of replacing it; disconnecting mid-sync leaves nothing behind; an expired sign-in stops retrying and says so; sign-in can be cancelled.
+- Local AI: a server that exits while starting (an older graphics driver) is noticed at once and restarted on the CPU; the startup warm-up no longer saves a cache that a real request overlapped. After the model change, the first run asks to download the new model.
+- Detail view: a checklist tick followed by an edit or a done toggle no longer brings back the old state.
+- Recurring tasks every two or three years, or starting in the future, show as upcoming instead of done.
+- "메모 지우고 메모에 … 추가" no longer brings the old note back; with no categories the confirm screen and the AI edit request still work; a timed multi-day event survives an ICS export and import.
+- Parser: "오늘부터 3주 뒤 금요일" and "지금으로부터 2주 후 월요일".
+
+## 0.2.21 (2026-11-26, not published)
 
 - API keys (Claude, Gemini, OpenRouter, custom server) are kept in the Windows Credential Manager instead of the app's storage; keys saved by an earlier version are moved there at start.
 - Google Drive sync (sign in with Google, the app's own hidden Drive space) is built in, and shows once the release build has its Google client.
