@@ -45,6 +45,12 @@ export type SpecialDaysSettled = {
   failure?: string;
 };
 
+export type SpecialDaysState = {
+  run: string;
+  shouldFetch: boolean;
+  status: SpecialDaysStatus;
+};
+
 export function isStale(cache: SpecialDaysCache | undefined, years: number[], now: number): boolean {
   return cache === undefined || now - cache.fetchedAt > MAX_AGE_MS || years.some((year) => !cache.years.includes(year));
 }
@@ -62,7 +68,7 @@ export function specialDaysState(
   requested: number,
   settled: SpecialDaysSettled | undefined,
   fetchedAt: number | undefined,
-): { run: string; shouldFetch: boolean; status: SpecialDaysStatus } {
+): SpecialDaysState {
   const run = `${apiKey}\0${yearList}\0${now}\0${requested}`;
 
   if (apiKey === "") {
