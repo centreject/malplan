@@ -70,6 +70,15 @@ function errorText(message: string): string | undefined {
   return `인터넷 연결이 자꾸 끊겨 멈췄습니다. 받은 만큼은 남아 있으니 이어받기를 눌러 주세요. (${message})`;
 }
 
+/** Outcome when `model_download` rejects: a bad hash deleted the .part file, so progress resets to zero. */
+export function downloadFailed(received: number, message: string): DownloadState {
+  return {
+    phase: "idle",
+    received: message === "hash-mismatch" ? 0 : received,
+    error: errorText(message),
+  };
+}
+
 /** Download or resume. Resolves when finished, paused or failed; the outcome is in downloadState(). */
 export async function startDownload(): Promise<void> {
   set({ phase: "downloading", received: state.received, error: undefined });
@@ -88,7 +97,7 @@ export async function startDownload(): Promise<void> {
     await invoke("model_download");
     set({ phase: "idle", received: 0, error: undefined });
   } catch (error) {
-    set({ phase: "idle", received: state.received, error: errorText(String(error)) });
+    set(downloadFailed(state.received, String(error)));
   } finally {
     unlisten();
   }

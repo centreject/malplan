@@ -140,3 +140,11 @@ test("a slot reminded ahead says when", () => {
 
   expect(dueReminders([tomorrow], today, at(11, 59), at(12), 10).map((r) => r.body)).toEqual(["12시 · 식당 (내일)"]);
 });
+
+test("a reminder firing right at start time says 지금 instead of 0분 후", () => {
+  const meeting = item("meeting", { time: { kind: "exact", start: { hour: 14, minute: 0 } } });
+  const zeroLead = item("zero", { time: { kind: "exact", start: { hour: 15, minute: 0 } }, remindMinutes: 0 });
+
+  expect(dueReminders([meeting], today, at(13, 0), at(14, 0), 10).map((r) => r.body)).toEqual(["14시 (지금)"]);
+  expect(dueReminders([zeroLead], today, at(14, 59), at(15, 0), 10).map((r) => r.body)).toEqual(["15시 (지금)"]);
+});

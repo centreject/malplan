@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clearCorrections } from "../llm/corrections";
 import {
   deleteModel,
@@ -176,6 +176,8 @@ function savedSummary({ provider, apiKey, model, baseUrl }: LlmSettings): string
 export function AiSettings({ settings, onChange }: AiSettingsProps) {
   // A result belongs to the settings it tested: any edit hides it, and a late answer for old settings never shows.
   const [test, setTest] = useState<{ tested: LlmSettings; result?: ConnectionResult }>();
+  const listSeq = useRef(0);
+  const testSeq = useRef(0);
   /** The address when the field was entered: a key typed for one server is not sent to another. */
   const [addressBefore, setAddressBefore] = useState<string>();
   const [keyCleared, setKeyCleared] = useState(false);
@@ -281,8 +283,14 @@ export function AiSettings({ settings, onChange }: AiSettingsProps) {
                   className="text-button bordered"
                   disabled={shownList !== undefined && shownList.result === undefined}
                   onClick={() => {
+                    const seq = ++listSeq.current;
+
                     setList({ source: listSource });
-                    void fetchModels(settings).then((result) => setList({ source: listSource, result }));
+                    void fetchModels(settings).then((result) => {
+                      if (listSeq.current === seq) {
+                        setList({ source: listSource, result });
+                      }
+                    });
                   }}
                 >
                   모델 목록 받기
@@ -307,8 +315,14 @@ export function AiSettings({ settings, onChange }: AiSettingsProps) {
               className="text-button bordered"
               disabled={shownTest !== undefined && shownTest.result === undefined}
               onClick={() => {
+                const seq = ++testSeq.current;
+
                 setTest({ tested: settings });
-                void testConnection(settings).then((result) => setTest({ tested: settings, result }));
+                void testConnection(settings).then((result) => {
+                  if (testSeq.current === seq) {
+                    setTest({ tested: settings, result });
+                  }
+                });
               }}
             >
               연결 테스트

@@ -4,8 +4,17 @@ import { useEffect, useMemo, useState } from "react";
 import * as v from "valibot";
 import type { IsoDate } from "../domain/date";
 import { parseSpecialDays } from "../domain/holidays";
-import { isStale, normalizeKey, specialDaysUrl } from "../domain/specialDays";
+import {
+  isStale,
+  normalizeKey,
+  specialDaysState,
+  specialDaysUrl,
+  type SpecialDaysSettled,
+  type SpecialDaysStatus,
+} from "../domain/specialDays";
 import { loadStored, readStored, saveStored, writeStored } from "../storage/localStore";
+
+export type { SpecialDaysStatus };
 
 const KEY_STORAGE = "malplan.holidayApiKey";
 
@@ -18,12 +27,6 @@ const CacheSchema = v.object({
 });
 
 type Cache = v.InferOutput<typeof CacheSchema>;
-
-export type SpecialDaysStatus =
-  | { kind: "off" }
-  | { kind: "loading" }
-  | { kind: "ok"; fetchedAt: number }
-  | { kind: "error"; message: string; fetchedAt: number | undefined };
 
 export function loadApiKey(): string {
   return readStored(KEY_STORAGE) ?? "";
@@ -64,13 +67,15 @@ async function fetchYear(key: string, year: number): Promise<Map<IsoDate, string
  */
 export function useSpecialDays(apiKey: string, years: number[], now: number) {
   const [cache, setCache] = useState(loadCache);
-  const [failure, setFailure] = useState<string>();
+  const [requested, setRequested] = useState(0);
+  const [settled, setSettled] = useState<SpecialDaysSettled>();
   const yearList = years.join(",");
   const wanted = yearList.split(",").map(Number);
   const stale = isStale(cache, wanted, now);
+  const { run, shouldFetch, status } = specialDaysState(apiKey, yearList, now, stale, requested, settled, cache?.fetchedAt);
 
   useEffect(() => {
-    if (apiKey === "" || !stale) {
+    if (!shouldFetch) {
       return;
     }
 
@@ -84,12 +89,14 @@ export function useSpecialDays(apiKey: string, years: number[], now: number) {
         if (!cancelled) {
           saveStored(CACHE_STORAGE, next);
           setCache(next);
-          setFailure(undefined);
+          setSettled({ run, attempt: requested });
         }
       } catch (error) {
         if (!cancelled) {
           // A network error can quote the request URL, and with it the key: settings show it, so the key goes.
-          setFailure((error instanceof Error ? error.message : String(error)).replace(/serviceKey=[^&\s]*/g, "serviceKey=***"));
+          const message = (error instanceof Error ? error.message : String(error)).replace(/serviceKey=[^&\s]*/g, "serviceKey=***");
+
+          setSettled({ run, attempt: requested, failure: message });
         }
       }
     })();
@@ -97,18 +104,10 @@ export function useSpecialDays(apiKey: string, years: number[], now: number) {
     return () => {
       cancelled = true;
     };
-  }, [apiKey, yearList, now, stale]);
-
-  const status: SpecialDaysStatus =
-    apiKey === ""
-      ? { kind: "off" }
-      : failure !== undefined
-        ? { kind: "error", message: failure, fetchedAt: cache?.fetchedAt }
-        : stale
-          ? { kind: "loading" }
-          : { kind: "ok", fetchedAt: cache?.fetchedAt ?? now };
+  }, [apiKey, yearList, now, requested, run, shouldFetch]);
 
   const supplement = useMemo(() => new Map(cache?.days ?? []), [cache]);
+  const refresh = () => setRequested((n) => n + 1);
 
-  return { supplement, status };
+  return { supplement, status, refresh };
 }

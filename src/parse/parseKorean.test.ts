@@ -693,3 +693,75 @@ describe("user reports (2026-11-25)", () => {
     expect(on("오늘부터 3주 뒤 금요일까지 휴가")).toMatchObject({ date: { kind: "range", start: "2026-11-25", end: "2026-12-18" }, rest: "휴가", flags: [] });
   });
 });
+
+describe("review fixes (2026-12-01)", () => {
+  test.each([
+    ["내일 RAM 8기가 구매", "RAM 8기가 구매"],
+    ["내일 EXAM 2과목 시험", "EXAM 2과목 시험"],
+    ["내일 TEAM 3팀 회의", "TEAM 3팀 회의"],
+    ["내일 PM 2차 면접", "PM 2차 면접"],
+    ["내일 PM10 미세먼지 확인", "PM10 미세먼지 확인"],
+    ["내일 PM 2.5 마스크", "PM 2.5 마스크"],
+  ])("%s is not an AM/PM time", (text, rest) => {
+    const parsed = parseKorean(text, today);
+
+    expect(parsed.time).toBeUndefined();
+    expect(parsed.rest).toBe(rest);
+  });
+
+  test("AM/PM works with Korean 시, bare hours, and suffix forms without leaving fragments", () => {
+    expect(parseKorean("내일 PM 3시 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+      rest: "회의",
+      flags: [],
+    });
+    expect(parseKorean("내일 AM 3시 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 3, minute: 0 } },
+      rest: "회의",
+      flags: [],
+    });
+    expect(parseKorean("내일 PM 3시~5시 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 }, end: { hour: 17, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 PM 3 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 3:30 pm 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 30 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 12am 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 0, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 12pm 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 12, minute: 0 } },
+      rest: "회의",
+    });
+  });
+
+  test("colon time ranges accept end meridiems and 부터/까지", () => {
+    expect(parseKorean("내일 오전 11:00~오후 1:00 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 11, minute: 0 }, end: { hour: 13, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 14:00부터 16:00까지 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 14, minute: 0 }, end: { hour: 16, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 오전 11:00부터 오후 1:00까지 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 11, minute: 0 }, end: { hour: 13, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 AM 11:00~PM 1:00 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 11, minute: 0 }, end: { hour: 13, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 11:00~오후 1:00 회의", today)).toMatchObject({
+      time: { kind: "exact", start: { hour: 11, minute: 0 }, end: { hour: 13, minute: 0 } },
+      rest: "회의",
+    });
+  });
+});
