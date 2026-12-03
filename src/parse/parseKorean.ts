@@ -989,7 +989,7 @@ function upcoming(month: number, day: number, today: IsoDate): Upcoming {
   return { date: makeDate(year + 1, month, day), rolled: true };
 }
 
-const MERIDIEM = "(오전|오후|새벽|아침|점심|저녁|밤)";
+const MERIDIEM = "(오전|오후|새벽|아침|점심|저녁|밤|(?<![A-Za-z])(?:AM|PM|am|pm)(?![A-Za-z]))";
 
 // "시(?!간)": "1시간" is a duration, not 1 o'clock.
 // Digits glued to letters are model names, not hours: "S22 시리즈".
@@ -1036,20 +1036,6 @@ function takeTime(scanner: Scanner, flags: Flag[]): ParsedTime | undefined {
     return { kind: "exact", start: { hour: Math.floor(minutes / 60), minute: ((minutes % 60) + 60) % 60 } };
   }
 
-  // PM 3:30, 3:30 pm, 3pm.
-  const english = scanner.take(/(?:(AM|PM|am|pm)\s*)?(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(?:(AM|PM|am|pm)(?![a-zA-Z]))?/, (m) => {
-    const marker = m[1] ?? m[4];
-
-    return marker !== undefined && validClock(m[2], m[3]) && Number(m[2]) <= 12;
-  });
-
-  if (english !== undefined) {
-    const pm = (english[1] ?? english[4] ?? "").toLowerCase() === "pm";
-    const hour = Number(english[2]) % 12 + (pm ? 12 : 0);
-
-    return { kind: "exact", start: { hour, minute: Number(english[3] ?? 0) } };
-  }
-
   const range = scanner.take(
     new RegExp(`(?:${MERIDIEM}\\s*)?${RANGE_START}\\s*(?:부터|~|-)\\s*(?:${MERIDIEM}\\s*)?${CLOCK}(?:\\s*까지)?`),
     (m) => validClock(m[2], m[3]) && validClock(m[6], m[7]),
@@ -1069,28 +1055,55 @@ function takeTime(scanner: Scanner, flags: Flag[]): ParsedTime | undefined {
     return { kind: "exact", start: toClock(single[1], single[2], single[3], single[4], flags) };
   }
 
-  // 14:30, 오후 3:30, 14:00~16:00. Without 오전/오후 the hour is read as written (24-hour).
+  // 3:30 pm, 3pm, 12 am. Checked before colon so "3:30 pm" does not stop at 03:30.
+  const englishSuffix = scanner.take(/(?<![A-Za-z\d:])(\d{1,2})(?::(\d{2}))?\s*(AM|PM|am|pm)(?![A-Za-z])/, (m) =>
+    validClock(m[1], m[2]) && (m[2] !== undefined || Number(m[1]) >= 1) && Number(m[1]) <= 12,
+  );
+
+  if (englishSuffix !== undefined) {
+    const pm = (englishSuffix[3] ?? "").toLowerCase() === "pm";
+    const hour = Number(englishSuffix[1]) % 12 + (pm ? 12 : 0);
+
+    return { kind: "exact", start: { hour, minute: Number(englishSuffix[2] ?? 0) } };
+  }
+
+  // 14:30, 오후 3:30, PM 3:30, 14:00~16:00, 오전 11:00~오후 1:00, 14:00부터 16:00까지.
+  // Without 오전/오후/AM/PM the hour is read as written (24-hour).
   const colon = scanner.take(
-    new RegExp(`(?:${MERIDIEM}\\s*)?(\\d{1,2}):(\\d{2})(?:\\s*[~\\-]\\s*(\\d{1,2}):(\\d{2}))?`),
-    (m) => validClock(m[2], m[3]) && (m[4] === undefined || validClock(m[4], m[5])),
+    new RegExp(`(?:${MERIDIEM}\\s*)?(?<![\\d:])(\\d{1,2}):(\\d{2})(?!\\d)(?:\\s*(?:부터|~|-)\\s*(?:${MERIDIEM}\\s*)?(\\d{1,2}):(\\d{2})(?!\\d)(?:\\s*까지)?)?`),
+    (m) => validClock(m[2], m[3]) && (m[5] === undefined || validClock(m[5], m[6])),
   );
 
   if (colon !== undefined) {
-    const clockAt = (hour: string | undefined, minute: string | undefined) =>
-      colon[1] === undefined ? { hour: Number(hour), minute: Number(minute) } : toClock(colon[1], hour, minute, undefined, []);
+    const start = colon[1] === undefined
+      ? { hour: Number(colon[2]), minute: Number(colon[3]) }
+      : toClock(colon[1], colon[2], colon[3], undefined, []);
 
-    const start = clockAt(colon[2], colon[3]);
-
-    if (colon[4] === undefined) {
+    if (colon[5] === undefined) {
       return { kind: "exact", start };
     }
 
     // As for "3시~5시": "오전 11:00~1:00" ends in the afternoon; "22:00~24:00" ends at midnight, 0:00.
-    const end = colon[1] === undefined
-      ? { hour: Number(colon[4]), minute: Number(colon[5]) }
-      : toClock(endMeridiem(colon[1], start, Number(colon[4])), colon[4], colon[5], undefined, []);
+    const end = colon[4] !== undefined
+      ? toClock(colon[4], colon[5], colon[6], undefined, [])
+      : colon[1] === undefined
+        ? { hour: Number(colon[5]), minute: Number(colon[6]) }
+        : toClock(endMeridiem(colon[1], start, Number(colon[5])), colon[5], colon[6], undefined, []);
 
     return { kind: "exact", start, end: { hour: end.hour % 24, minute: end.minute } };
+  }
+
+  // Bare "PM 3", "AM 9": requires whitespace after AM/PM and a boundary after the hour so
+  // "RAM 8기가", "PM 2차 면접", "PM10", "PM 2.5" stay untouched.
+  const englishPrefix = scanner.take(/(?<![A-Za-z])(AM|PM|am|pm)\s+(\d{1,2})(?=$|[\s,!?)]|\.(?!\d)|에(?![가-힣]))/, (m) =>
+    Number(m[2]) >= 1 && Number(m[2]) <= 12,
+  );
+
+  if (englishPrefix !== undefined) {
+    const pm = (englishPrefix[1] ?? "").toLowerCase() === "pm";
+    const hour = Number(englishPrefix[2]) % 12 + (pm ? 12 : 0);
+
+    return { kind: "exact", start: { hour, minute: 0 } };
   }
 
   // Glued to a noun ("저녁약속", "점심모임") the word sets the slot but stays in the title. 밤 is left out: "밤샘".
@@ -1122,7 +1135,8 @@ function endMeridiem(startMeridiem: string | undefined, start: ClockTime, endHou
     return "밤";
   }
 
-  const morning = startMeridiem === "오전" || startMeridiem === "새벽" || startMeridiem === "아침";
+  const lower = startMeridiem?.toLowerCase();
+  const morning = lower === "오전" || lower === "새벽" || lower === "아침" || lower === "am";
 
   // Same hour counts ("새벽 2시~2시 30분"), and 오전 12시 is 0: "오전 12시~12시 30분" is 0:00–0:30.
   if (morning && ((endHour >= start.hour && endHour < 12) || (endHour === 12 && start.hour === 0))) {
@@ -1140,22 +1154,23 @@ function toClock(
   flags: Flag[],
 ): ClockTime {
   const minute = half === undefined ? Number(minuteText ?? 0) : 30;
+  const lower = meridiem?.toLowerCase();
   let hour = Number(hourText);
 
-  if (meridiem === "밤" && hour === 12) {
+  if (lower === "밤" && hour === 12) {
     // 밤 12시: midnight, written 24 here and moved to the next day by parseKorean.
     hour = 24;
-  } else if ((meridiem === "오전" || meridiem === "새벽") && hour === 12) {
+  } else if ((lower === "오전" || lower === "새벽" || lower === "am") && hour === 12) {
     // 오전 12시, like 12 AM: midnight at the start of that day.
     hour = 0;
-  } else if ((meridiem === "밤" && hour <= 5) || meridiem === "새벽" || meridiem === "오전") {
+  } else if ((lower === "밤" && hour <= 5) || lower === "새벽" || lower === "오전" || lower === "am") {
     // 밤 1시, 새벽 3시: small hours, not afternoon.
   } else if (hour < 12) {
-    if (meridiem === "오후" || meridiem === "저녁" || meridiem === "밤") {
+    if (lower === "오후" || lower === "저녁" || lower === "밤" || lower === "pm") {
       hour += 12;
-    } else if (meridiem === "점심" && hour <= 5) {
+    } else if (lower === "점심" && hour <= 5) {
       hour += 12;
-    } else if (meridiem === undefined && hour >= 1 && hour <= 6) {
+    } else if (lower === undefined && hour >= 1 && hour <= 6) {
       hour += 12;
       flags.push("assumedPm");
     }

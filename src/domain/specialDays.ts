@@ -33,6 +33,59 @@ export function specialDaysUrl(key: string, year: number): string {
 
 export type SpecialDaysCache = { fetchedAt: number; years: number[] };
 
+export type SpecialDaysStatus =
+  | { kind: "off" }
+  | { kind: "loading" }
+  | { kind: "ok"; fetchedAt: number }
+  | { kind: "error"; message: string; fetchedAt: number | undefined };
+
+export type SpecialDaysSettled = {
+  run: string;
+  attempt: number;
+  failure?: string;
+};
+
+export type SpecialDaysState = {
+  run: string;
+  shouldFetch: boolean;
+  status: SpecialDaysStatus;
+};
+
 export function isStale(cache: SpecialDaysCache | undefined, years: number[], now: number): boolean {
   return cache === undefined || now - cache.fetchedAt > MAX_AGE_MS || years.some((year) => !cache.years.includes(year));
+}
+
+/**
+ * Derive fetch need and UI status for one `(apiKey, yearList, now, requested)` run. Tagging the last settled
+ * attempt lets saving the same key retry after an error and prevents a cleared or replaced key from keeping
+ * an earlier failure message.
+ */
+export function specialDaysState(
+  apiKey: string,
+  yearList: string,
+  now: number,
+  stale: boolean,
+  requested: number,
+  settled: SpecialDaysSettled | undefined,
+  fetchedAt: number | undefined,
+): SpecialDaysState {
+  const run = `${apiKey}\0${yearList}\0${now}\0${requested}`;
+
+  if (apiKey === "") {
+    return { run, shouldFetch: false, status: { kind: "off" } };
+  }
+
+  const current = settled?.run === run ? settled : undefined;
+  const forced = requested > (settled?.attempt ?? 0);
+  const shouldFetch = current === undefined && (stale || forced);
+
+  if (shouldFetch) {
+    return { run, shouldFetch: true, status: { kind: "loading" } };
+  }
+
+  if (current?.failure !== undefined) {
+    return { run, shouldFetch: false, status: { kind: "error", message: current.failure, fetchedAt } };
+  }
+
+  return { run, shouldFetch: false, status: { kind: "ok", fetchedAt: fetchedAt ?? now } };
 }

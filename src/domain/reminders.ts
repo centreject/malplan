@@ -109,6 +109,10 @@ export function dueReminders(
 }
 
 function leadLabel(minutes: number): string {
+  if (minutes <= 0) {
+    return "지금";
+  }
+
   if (minutes >= DAY) {
     return "내일";
   }

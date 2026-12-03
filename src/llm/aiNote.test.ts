@@ -20,5 +20,6 @@ test("all failed: just the reason", () => {
 test("an unreadable reply and the local model's states each say what happened", () => {
   expect(aiFailureNote([failed(new Error(UNREADABLE_REPLY))], "local", "ready")).toBe("AI 답을 읽지 못해 규칙 기반으로만 정리했습니다.");
   expect(aiFailureNote([failed(new Error("fetch failed"))], "local", "no-model")).toMatch(/^로컬 AI 모델이 없어/);
+  expect(aiFailureNote([failed(new Error("fetch failed"))], "local", "error")).toMatch(/^로컬 AI 서버를 켜지 못해/);
   expect(aiFailureNote([ok, failed(new Error("fetch failed"))], "local", "starting")).toBe("2개 중 1개만 해당 · 로컬 AI 모델이 아직 준비되지 않아 규칙 기반으로만 정리했습니다.");
 });

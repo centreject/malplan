@@ -878,7 +878,13 @@ export default function App() {
                 status={special.status}
                 onSave={(key) => {
                   saveApiKey(key);
-                  setHolidayKey(loadApiKey());
+                  const saved = loadApiKey();
+
+                  setHolidayKey(saved);
+
+                  if (saved !== "") {
+                    special.refresh();
+                  }
                 }}
               />
             ),

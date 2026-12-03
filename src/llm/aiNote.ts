@@ -24,7 +24,9 @@ export function aiFailureNote(results: readonly PromiseSettledResult<unknown>[],
     ? `AI 정리 실패: ${connectionErrorText(first)} 규칙 기반 결과를 확인하세요.`
     : localStatus === "no-model"
       ? "로컬 AI 모델이 없어 규칙 기반으로만 정리했습니다. 마이페이지 → AI 변환에서 받을 수 있습니다."
-      : "로컬 AI 모델이 아직 준비되지 않아 규칙 기반으로만 정리했습니다.";
+      : localStatus === "error"
+        ? "로컬 AI 서버를 켜지 못해 규칙 기반으로만 정리했습니다. 마이페이지 → AI 변환에서 상태를 확인하세요."
+        : "로컬 AI 모델이 아직 준비되지 않아 규칙 기반으로만 정리했습니다.";
 
   return failures.length < results.length ? `${results.length}개 중 ${failures.length}개만 해당 · ${why}` : why;
 }
