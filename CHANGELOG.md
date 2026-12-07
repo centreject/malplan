@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.23 (2026-12-07)
 
 - Parser: "PM 3시", "AM 9시", "3:30 pm", "PM 3" are times; "RAM 8기가", "PM 2.5", "PM 2차 면접" are not. "오전 11:00~오후 1:00" and "14:00부터 16:00까지" read both ends.
 - Holiday API: saving the same key after a failure tries again; a new key does not keep the old error.
