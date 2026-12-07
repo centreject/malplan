@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Parser: "PM 3시", "AM 9시", "3:30 pm", "PM 3" are times; "RAM 8기가", "PM 2.5", "PM 2차 면접" are not. "오전 11:00~오후 1:00" and "14:00부터 16:00까지" read both ends.
+- Holiday API: saving the same key after a failure tries again; a new key does not keep the old error.
+- AI settings: a late answer from an earlier model list or connection test no longer replaces the latest one. A model download that failed its hash check starts from zero.
+- A reminder at the start time says "지금", not "0분 후".
+- Confirm screen: "+ 항목 추가" stays on one line, and each checklist entry is one row (box, text, delete).
+
 ## 0.2.22 (2026-11-30)
 
 Replaces 0.2.21, which was built but never published. Includes everything listed under 0.2.21, plus:

@@ -1968,11 +1968,6 @@ ul {
   gap: 8px;
 }
 
-.cf-category-row .cf-chip {
-  display: inline-flex;
-  gap: 4px;
-}
-
 .cf-hint {
   color: var(--ink-3);
   font-size: 12px;
@@ -1997,10 +1992,13 @@ ul {
   gap: 6px;
 }
 
+/* Flex, not grid: an icon and its words stay on one line ("+ 항목 추가", "+ 새 분류"). */
 .cf-chip {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
@@ -2779,6 +2777,21 @@ ul {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* One line per entry: box, text, delete. The text field takes what is left and may shrink. */
+.cf-checklist {
+  width: 100%;
+}
+
+.cf-checklist .cf-row {
+  flex-wrap: nowrap;
+}
+
+.cf-checklist .cf-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
 }
 
 .detail-checklist label {
