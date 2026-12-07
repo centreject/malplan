@@ -16,7 +16,7 @@ const MAX_LOOKAHEAD_DAYS = 366 * 20;
 /** Wide enough to find upcoming occurrences for multi-year intervals (e.g. every 2 or 3 years). */
 export function lookaheadDays(rule: Recurrence, minimum = LOOKAHEAD_DAYS): number {
   const interval = rule.interval ?? 1;
-  const span = rule.freq === "yearly" ? interval * 366 : rule.freq === "monthly" ? interval * 31 : rule.freq === "weekly" ? interval * 7 : interval;
+  const span = rule.freq === "yearly" || rule.freq === "lunarYearly" ? interval * 390 : rule.freq === "monthly" ? interval * 31 : rule.freq === "weekly" ? interval * 7 : interval;
 
   return Math.min(Math.max(minimum, span * 2), MAX_LOOKAHEAD_DAYS);
 }
@@ -72,6 +72,8 @@ function groupKeys(rule: Recurrence, weekStart: Weekday): [string, string, numbe
         : [[`mn${rule.nth}-${rule.weekday}`, `매월 ${rule.nth === -1 ? "마지막" : `${rule.nth}째`} ${WEEKDAY_NAMES[rule.weekday]}요일`, 300 + (rule.nth === -1 ? 9 : rule.nth) * 10 + rule.weekday]];
     case "yearly":
       return [[`y${rule.month}-${rule.day}`, `매년 ${rule.month}/${rule.day}`, 400 + rule.month * 40 + rule.day]];
+    case "lunarYearly":
+      return [[`l${rule.month}-${rule.day}`, `매년 음력 ${rule.month}/${rule.day}`, 1000 + rule.month * 40 + rule.day]];
   }
 }
 

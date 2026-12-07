@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 음력 yearly repeat for 음력 생일 and 제사: "매년 음력 3월 5일" or "음력 3월 5일 매년" in the input, or "매년 (음력)" in the repeat menu, which shows the next solar date. "음력 3월 5일" alone is the next such day. A 30일 that a year lacks falls on 29일; dates are computed for 2020–2050. Exported to .ics as dates other calendars read, and brought back as the rule by malplan. Versions up to 0.2.24 cannot read such an item and show a storage warning instead.
+
 ## 0.2.24 (2026-12-07)
 
 - Times are written one way everywhere: 9:00, 16:00, 19:30 (24-hour, no leading zero), instead of "16시" next to "19:30". Panes, details, search, the input preview, reminders and MCP answers all change.

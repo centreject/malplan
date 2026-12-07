@@ -163,3 +163,20 @@ describe("review fixes (2026-11-19)", () => {
     });
   });
 });
+
+describe("음력 yearly repeat in .ics", () => {
+  test("other calendars get its dates; malplan's own import gets the rule back", () => {
+    const birthday = item("mom", { when: { kind: "recurring", rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-01-01", except: ["2027-09-15"] } } });
+    const exported = toIcs([birthday], "20261207T000000Z");
+
+    expect(exported).toContain("DTSTART;VALUE=DATE:20260925");
+    expect(exported).toContain("RDATE;VALUE=DATE:20281003,");
+    expect(exported).not.toContain("20270915");
+    expect(exported).not.toContain("RRULE");
+    expect(exported).toContain("X-MALPLAN-LUNAR:8-15");
+
+    const back = parseIcs(exported, "Asia/Seoul", "c");
+
+    expect(back.items[0]?.when).toEqual({ kind: "recurring", rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-09-25" } });
+  });
+});

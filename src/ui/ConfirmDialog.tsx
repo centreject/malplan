@@ -1,7 +1,7 @@
 import { CircleAlert, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { categoryClass } from "../domain/categories";
-import { NEW_CATEGORY, cardErrors, repeatSeed, type Card, type CardErrors, type CardKind, type Draft, type RepeatFreq } from "../domain/card";
+import { NEW_CATEGORY, cardErrors, lunarSeed, nextLunarDate, repeatSeed, type Card, type CardErrors, type CardKind, type Draft, type RepeatFreq } from "../domain/card";
 import type { IsoDate, Weekday } from "../domain/date";
 import type { Category, ItemTime } from "../domain/item";
 import { NO_REMINDER } from "../domain/reminders";
@@ -36,6 +36,7 @@ const TIME_MODES: [ItemTime["kind"], string][] = [
 const FREQS: [RepeatFreq, string][] = [
   ["daily", "매일"], ["weekly", "매주"],
   ["monthlyDay", "매월 (N일)"], ["monthlyNth", "매월 (N번째·마지막 X요일)"], ["yearly", "매년"],
+  ["lunarYearly", "매년 (음력)"],
 ];
 
 /** "2주마다", "3개월마다": the unit for the interval field. */
@@ -45,6 +46,7 @@ const INTERVAL_UNITS: Record<RepeatFreq, string> = {
   monthlyDay: "개월",
   monthlyNth: "개월",
   yearly: "년",
+  lunarYearly: "년",
 };
 
 const NTHS: [number, string][] = [[1, "첫째"], [2, "둘째"], [3, "셋째"], [4, "넷째"], [-1, "마지막"]];
@@ -79,6 +81,9 @@ const SCOPES: [SeriesScope, string][] = [["this", "이 일정만"], ["future", "
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 
 const MONTHS = DAYS.slice(0, 12);
+
+/** A lunar month has 29 or 30 days. */
+const LUNAR_DAYS = DAYS.slice(0, 30);
 
 /** The confirm screen (= edit screen): one card per parsed part, saved only on 확인. */
 export function ConfirmDialog(props: ConfirmDialogProps) {
@@ -512,7 +517,18 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
             id={id("freq")}
             className="cf-input cf-select"
             value={card.freq}
-            onChange={(event) => set({ freq: FREQS.find(([freq]) => freq === event.target.value)?.[0] ?? "weekly" })}
+            onChange={(event) => {
+              const freq = FREQS.find(([f]) => f === event.target.value)?.[0] ?? "weekly";
+
+              // Month and day mean different calendars: switching between 매년 and 매년 (음력) restarts them from the date.
+              if (freq === "lunarYearly" && card.freq !== "lunarYearly") {
+                set({ freq, ...lunarSeed(card.date) });
+              } else if (freq === "yearly" && card.freq === "lunarYearly") {
+                set({ freq, yearMonth: repeatSeed(card.date).yearMonth, monthDay: repeatSeed(card.date).monthDay });
+              } else {
+                set({ freq });
+              }
+            }}
           >
             {FREQS.map(([freq, label]) => (
               <option key={freq} value={freq}>{label}</option>
@@ -557,6 +573,14 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
             <>
               <NumberSelect label="매년 몇 월" values={MONTHS} suffix="월" value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
               <NumberSelect label="매년 며칠" values={DAYS} suffix="일" value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
+            </>
+          )}
+
+          {card.freq === "lunarYearly" && (
+            <>
+              <NumberSelect label="음력 몇 월" values={MONTHS} suffix="월" value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
+              <NumberSelect label="음력 며칠" values={LUNAR_DAYS} suffix="일" value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
+              <LunarNext month={card.yearMonth} day={card.monthDay} from={card.date} />
             </>
           )}
         </span>
@@ -724,6 +748,13 @@ type NumberSelectProps = {
   value: number;
   onChange: (value: number) => void;
 };
+
+/** Which solar day the next 음력 date is, so the user sees what they picked. */
+function LunarNext({ month, day, from }: { month: number; day: number; from: IsoDate }) {
+  const next = nextLunarDate(month, day, from);
+
+  return <span className="cf-hint">{next === undefined ? "2050년 이후는 계산하지 않습니다" : `다음: ${shortDate(next)}`}</span>;
+}
 
 function NumberSelect({ label, values, suffix, value, onChange }: NumberSelectProps) {
   return (

@@ -41,7 +41,7 @@ malplan is a Windows desktop app for appointments and to-dos. Dates and times ar
 
 ## Features
 
-- **One sentence in, a card out**: dates, times, ranges and repeats ("매주 월·목", "매월 마지막 금요일", "격주", "3개월마다") are parsed by rules; the confirm screen marks every guess as 추정.
+- **One sentence in, a card out**: dates, times, ranges and repeats ("매주 월·목", "매월 마지막 금요일", "격주", "3개월마다", "매년 음력 3월 5일") are parsed by rules; the confirm screen marks every guess as 추정.
 - **Today / week / month on one screen**, with calendar tabs per category, a year/month/week picker in the titles, and an overdue list that keeps every missed task until it is done.
 - **말로 고치기**: edit a saved item by saying what to change ("3시로 바꿔", "하루 미뤄", "장소는 강남역으로").
 - **Local AI, optional API keys**: Gemma 4 E2B runs through llama.cpp on your PC (one 2.8GB download, then offline). Claude, Gemini or OpenRouter keys can be used instead.

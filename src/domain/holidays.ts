@@ -73,6 +73,57 @@ export function lunarToSolar(year: number, month: number, day: number, leap: boo
   return addDays(makeDate(year, Number(newYear.slice(0, 2)), Number(newYear.slice(2))), offset);
 }
 
+/** Lunar years the table covers. */
+export const LUNAR_YEAR_RANGE = { first: FIRST_LUNAR_YEAR, last: FIRST_LUNAR_YEAR + LUNAR_YEARS.length - 1 } as const;
+
+/**
+ * Lunar month/day (the ordinary month, not a leap one) in that lunar year, as a solar date. Day 30 in a 29-day month
+ * is its last day, as birthdays and 기일 on 30일 are kept. Undefined outside the table.
+ */
+export function lunarOnYear(year: number, month: number, day: number): IsoDate | undefined {
+  if (year < LUNAR_YEAR_RANGE.first || year > LUNAR_YEAR_RANGE.last || month < 1 || month > 12 || day < 1 || day > 30) {
+    return undefined;
+  }
+
+  try {
+    return lunarToSolar(year, month, day, false);
+  } catch {
+    return day === 30 ? lunarToSolar(year, month, 29, false) : undefined;
+  }
+}
+
+/** The lunar date of a solar one; undefined outside the table. A leap month says so. */
+export function solarToLunar(date: IsoDate): { year: number; month: number; day: number; leap: boolean } | undefined {
+  for (let year = LUNAR_YEAR_RANGE.last; year >= LUNAR_YEAR_RANGE.first; year--) {
+    const newYear = lunarToSolar(year, 1, 1, false);
+
+    if (newYear > date) {
+      continue;
+    }
+
+    const [, leapHex = "", bits = ""] = (LUNAR_YEARS[year - FIRST_LUNAR_YEAR] ?? "").split(" ");
+    const leapMonth = Number.parseInt(leapHex, 16);
+    let offset = (Date.parse(date) - Date.parse(newYear)) / 86_400_000;
+
+    for (let index = 0; index < bits.length; index++) {
+      const length = bits[index] === "1" ? 30 : 29;
+
+      if (offset < length) {
+        const leap = leapMonth > 0 && index === leapMonth;
+        const month = leapMonth > 0 && index > leapMonth - 1 ? index : index + 1;
+
+        return { year, month, day: offset + 1, leap };
+      }
+
+      offset -= length;
+    }
+
+    return undefined;
+  }
+
+  return undefined;
+}
+
 /** When a holiday earns a 대체공휴일. */
 type SubstituteRule = "none" | "sunday-or-overlap" | "weekend-or-overlap" | "weekend";
 

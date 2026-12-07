@@ -57,6 +57,8 @@ const RecurrenceSchema = v.union([
   v.object({ ...RuleBase, freq: v.literal("monthly"), day: v.number() }),
   v.object({ ...RuleBase, freq: v.literal("monthly"), nth: v.number(), weekday: WeekdaySchema }),
   v.object({ ...RuleBase, freq: v.literal("yearly"), month: v.number(), day: v.number() }),
+  // New in 0.2.25: an older app rejects it as unreadable (a warning) rather than showing it on solar dates.
+  v.object({ ...RuleBase, freq: v.literal("lunarYearly"), month: v.number(), day: v.number() }),
 ]);
 
 const ItemSchema = v.object({

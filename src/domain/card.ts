@@ -1,15 +1,16 @@
 // The confirm/edit screen works on a flat, form-shaped Card; these pure
 // functions convert between it, the parser's result and the stored Item.
 import { parseKorean, type ClockTime, type Flag, type ParseResult, type Slot } from "../parse/parseKorean";
-import { partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
+import { addDays, partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
 import { addNamedCategory } from "./categories";
 import { guessCategory } from "./categoryKinds";
 import type { Category, ChecklistEntry, Item, ItemTime, ItemWhen } from "./item";
-import type { Recurrence } from "./recurrence";
+import { solarToLunar } from "./holidays";
+import { expand, type Recurrence } from "./recurrence";
 
 export type CardKind = "event" | "task" | "undated";
 
-export type RepeatFreq = "daily" | "weekly" | "monthlyDay" | "monthlyNth" | "yearly";
+export type RepeatFreq = "daily" | "weekly" | "monthlyDay" | "monthlyNth" | "yearly" | "lunarYearly";
 
 /** `categoryId` value meaning "create the category named in `newCategory` on confirm". */
 export const NEW_CATEGORY = "+new";
@@ -116,6 +117,24 @@ export function repeatSeed(date: IsoDate): Pick<Card, "weekdays" | "monthDay" | 
   };
 }
 
+/** The lunar month/day of a date, for turning a card into a 음력 yearly repeat; the solar one outside the table. */
+export function lunarSeed(date: IsoDate): Pick<Card, "yearMonth" | "monthDay"> {
+  const lunar = solarToLunar(date);
+
+  if (lunar === undefined) {
+    const { month, day } = partsOf(date);
+
+    return { yearMonth: month, monthDay: day };
+  }
+
+  return { yearMonth: lunar.month, monthDay: lunar.day };
+}
+
+/** The first date of a 음력 yearly repeat on or after `from`, to show which solar day it lands on. */
+export function nextLunarDate(month: number, day: number, from: IsoDate): IsoDate | undefined {
+  return expand({ freq: "lunarYearly", month, day, start: from }, { from, to: addDays(from, 400) })[0];
+}
+
 export type TitleSplit = { title: string; note: string };
 
 /** Words that end a sentence without adding meaning: "저녁약속 있음", "점심 먹기로 함", "회식 예정". */
@@ -201,6 +220,8 @@ function repeatFields(rule: Recurrence): Partial<Card> {
         : { ...common, freq: "monthlyNth", nth: rule.nth, nthWeekday: rule.weekday };
     case "yearly":
       return { ...common, freq: "yearly", yearMonth: rule.month, monthDay: rule.day };
+    case "lunarYearly":
+      return { ...common, freq: "lunarYearly", yearMonth: rule.month, monthDay: rule.day };
   }
 }
 
@@ -326,6 +347,8 @@ function baseRule(card: Card): Recurrence {
       return { freq: "monthly", nth: card.nth, weekday: card.nthWeekday, start };
     case "yearly":
       return { freq: "yearly", month: card.yearMonth, day: card.monthDay, start };
+    case "lunarYearly":
+      return { freq: "lunarYearly", month: card.yearMonth, day: card.monthDay, start };
   }
 }
 

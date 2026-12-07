@@ -100,6 +100,15 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
     return { when: { kind: "range", start: start.date, end: rangeEnd }, time: timeOf(start, end) };
   }
 
+  // malplan's own 음력 yearly repeat: other calendars only see its dates (RDATE), this brings the rule back.
+  const lunar = /^(\d{1,2})-(\d{1,2})$/.exec(props.find((p) => p.name === "X-MALPLAN-LUNAR")?.value.trim() ?? "");
+  const lunarMonth = Number(lunar?.[1]);
+  const lunarDay = Number(lunar?.[2]);
+
+  if (lunar !== null && lunarMonth >= 1 && lunarMonth <= 12 && lunarDay >= 1 && lunarDay <= 30) {
+    return { when: { kind: "recurring", rule: { freq: "lunarYearly", month: lunarMonth, day: lunarDay, start: start.date } }, time: timeOf(start, end) };
+  }
+
   const rrule = props.find((p) => p.name === "RRULE");
 
   if (rrule !== undefined) {

@@ -137,3 +137,11 @@ describe("taskSections", () => {
     ]);
   });
 });
+
+test("음력 yearly repeats get their own group after the solar ones", () => {
+  const rule: Recurrence = { freq: "lunarYearly", month: 8, day: 15, start: "2026-01-01" };
+  const solar: Recurrence = { freq: "yearly", month: 12, day: 25, start: "2026-01-01" };
+  const groups = groupRecurring([item("chuseok", { when: { kind: "recurring", rule } }), item("xmas", { when: { kind: "recurring", rule: solar } })], "2026-12-07", 1);
+
+  expect(groups.map((g) => g.label)).toEqual(["매년 12/25", "매년 음력 8/15"]);
+});

@@ -2,6 +2,7 @@
 import { addDays, type IsoDate } from "./date";
 import type { Item } from "./item";
 import { expand, type Recurrence } from "./recurrence";
+import { LUNAR_YEAR_RANGE } from "./holidays";
 import { isDone, SLOT_START } from "./schedule";
 import type { ClockTime } from "../parse/parseKorean";
 
@@ -63,6 +64,10 @@ function component(item: Item, stamp: string): string[] {
     meta.push(`X-MALPLAN-RANGE:${last}`);
   }
 
+  if (when.kind === "recurring" && when.rule.freq === "lunarYearly") {
+    meta.push(`X-MALPLAN-LUNAR:${when.rule.month}-${when.rule.day}`);
+  }
+
   return ["BEGIN:VEVENT", ...common, ...meta, ...timing, ...recurrence, "END:VEVENT"];
 }
 
@@ -84,6 +89,17 @@ function endStamp(item: Item, date: IsoDate, start: ClockTime): string {
 }
 
 function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string[] {
+  // RFC 5545 has no lunar rule: every date to the end of the lunar table goes as RDATE (skipped ones already left out).
+  if (rule.freq === "lunarYearly") {
+    const dates = expand(rule, { from: rule.start, to: rule.until ?? LUNAR_TABLE_END }).slice(1);
+
+    if (dates.length === 0) {
+      return [];
+    }
+
+    return [clock === undefined ? `RDATE;VALUE=DATE:${dates.map(compact).join(",")}` : `RDATE:${dates.map((d) => stampOf(d, clock)).join(",")}`];
+  }
+
   const parts = [`FREQ=${rule.freq === "daily" ? "DAILY" : rule.freq === "weekly" ? "WEEKLY" : rule.freq === "monthly" ? "MONTHLY" : "YEARLY"}`];
 
   if (rule.interval !== undefined && rule.interval > 1) {
@@ -123,6 +139,9 @@ function firstOccurrence(rule: Recurrence): IsoDate {
 }
 
 const compact = (date: IsoDate) => date.replaceAll("-", "");
+
+/** The last solar day the lunar table reaches (its last year's 12월 falls early the next year). */
+const LUNAR_TABLE_END: IsoDate = `${LUNAR_YEAR_RANGE.last + 1}-12-31`;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

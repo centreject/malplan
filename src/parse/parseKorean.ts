@@ -3,7 +3,7 @@
 // handles what must be computed exactly.
 import { addDays, addMonths, dayNumber, daysInMonth, makeDate, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { lunarToSolar } from "../domain/holidays";
-import type { Recurrence } from "../domain/recurrence";
+import { expand, type Recurrence } from "../domain/recurrence";
 import { normalizeNumbers } from "./koreanNumbers";
 
 export type Slot = "morning" | "lunch" | "dinner" | "night";
@@ -192,6 +192,16 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
 
   if (scanner.take(/매일/) !== undefined) {
     return { freq: "daily", start };
+  }
+
+  // 매년 음력 3월 5일, 음력 3월 5일 매년 / 해마다 / 마다: 음력 생일, 제사. Before "N일마다": "5일마다" here is a date.
+  const lunarYearly = scanner.take(
+    /매년\s*음력\s*(\d{1,2})월\s*(\d{1,2})일|음력\s*(\d{1,2})월\s*(\d{1,2})일\s*(?:매년|해마다|마다)/,
+    (m) => validLunarMonthDay(m[1] ?? m[3], m[2] ?? m[4]),
+  );
+
+  if (lunarYearly !== undefined) {
+    return { freq: "lunarYearly", month: Number(lunarYearly[1] ?? lunarYearly[3]), day: Number(lunarYearly[2] ?? lunarYearly[4]), start };
   }
 
   // "0일마다" is no interval: left unread rather than a rule that never comes round.
@@ -447,6 +457,8 @@ const DATE_RULES: DateRule[] = [
   takeMonthDayRange,
   takeDayRange,
   takePast,
+  // Before the solar month/day: "음력 3월 5일" must not read as 3/5.
+  takeLunarDate,
   // An explicit date wins over a holiday name, which then stays in the title: "12월 25일 크리스마스 파티".
   takeMonthDay,
   takeHoliday,
@@ -668,6 +680,29 @@ function holidayIn(year: number, month: number, day: number, lunar: boolean): Is
     // Outside the lunar table: no date rather than a wrong one.
     return undefined;
   }
+}
+
+function validLunarMonthDay(month: string | undefined, day: string | undefined): boolean {
+  return Number(month) >= 1 && Number(month) <= 12 && Number(day) >= 1 && Number(day) <= 30;
+}
+
+/** 음력 3월 5일 (not a repeat): the next time that lunar date comes round, today included. */
+function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  const match = scanner.take(/음력\s*(\d{1,2})월\s*(\d{1,2})일/, (m) => validLunarMonthDay(m[1], m[2]));
+
+  if (match === undefined) {
+    return undefined;
+  }
+
+  const date = expand({ freq: "lunarYearly", month: Number(match[1]), day: Number(match[2]), start: today }, { from: today, to: addDays(today, 400) })[0];
+
+  if (date === undefined) {
+    flags.push("checkDate");
+
+    return undefined;
+  }
+
+  return { kind: "single", date };
 }
 
 function takeMonthDay(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {

@@ -33,5 +33,7 @@ export function recurrenceLabel(rule: Recurrence): string {
 
     case "yearly":
       return `${every("년", "매년")} ${rule.month}/${rule.day}${until}`;
+    case "lunarYearly":
+      return `${every("년", "매년")} 음력 ${rule.month}/${rule.day}${until}`;
   }
 }

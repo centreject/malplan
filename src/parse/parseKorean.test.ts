@@ -765,3 +765,27 @@ describe("review fixes (2026-12-01)", () => {
     });
   });
 });
+
+/** Parsed on Monday 2026-12-07. */
+function onDec7(text: string) {
+  return parseKorean(text, "2026-12-07", 600);
+}
+
+describe("음력 (lunar)", () => {
+  const on = onDec7;
+
+  test("a repeat: 매년 음력 …, 음력 … 매년 / 해마다 / 마다", () => {
+    for (const text of ["매년 음력 3월 5일 엄마 생신", "음력 3월 5일 매년 엄마 생신", "음력 삼월 오일 해마다 엄마 생신", "음력 3월 5일마다 엄마 생신"]) {
+      expect(on(text), text).toMatchObject({ date: { kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5 } }, rest: "엄마 생신" });
+    }
+  });
+
+  test("without 매년 it is the next time that lunar date comes, not the solar 3월 5일", () => {
+    expect(on("음력 3월 5일 엄마 생신")).toMatchObject({ date: { kind: "single", date: "2027-04-11" } });
+    expect(on("3월 5일 회의").date).toEqual({ kind: "single", date: "2027-03-05" });
+  });
+
+  test("매년 3월 5일 stays a solar repeat", () => {
+    expect(on("매년 3월 5일 기념일").date).toMatchObject({ kind: "recurring", rule: { freq: "yearly", month: 3, day: 5 } });
+  });
+});

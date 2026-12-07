@@ -310,3 +310,12 @@ describe("addImported, review fixes (2026-11-19)", () => {
     expect(addImported(board, twice, "new").items.filter((i) => i.id === "dup")).toHaveLength(1);
   });
 });
+
+test("a 음력 yearly repeat is stored and read back", async () => {
+  const lunar: Board = {
+    ...board,
+    items: [{ ...mailing, id: "mom", when: { kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5, start: "2026-12-07" } } }],
+  };
+
+  expect(await roundTrip(lunar)).toEqual(lunar);
+});

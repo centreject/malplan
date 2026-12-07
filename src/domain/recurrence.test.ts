@@ -125,3 +125,32 @@ test("nothing before the start date", () => {
 
   expect(dates).toEqual(["2026-10-05", "2026-10-06"]);
 });
+
+describe("음력 yearly repeat", () => {
+  const 추석 = { freq: "lunarYearly", month: 8, day: 15, start: "2026-01-01" } as const;
+
+  test("lands on the lunar date each year, as the published holidays do", () => {
+    // 추석: 2026-09-25, 2027-09-15, 2028-10-03.
+    expect(expand(추석, { from: "2026-01-01", to: "2028-12-31" })).toEqual(["2026-09-25", "2027-09-15", "2028-10-03"]);
+  });
+
+  test("30일 in a 29-day month is its last day, so 섣달그믐 stays the day before 설날", () => {
+    const 그믐 = { freq: "lunarYearly", month: 12, day: 30, start: "2026-12-01" } as const;
+
+    // 설날: 2027-02-07, 2028-01-27, 2029-02-13.
+    expect(expand(그믐, { from: "2026-12-01", to: "2029-12-31" })).toEqual(["2027-02-06", "2028-01-26", "2029-02-12"]);
+  });
+
+  test("a 12월 date can fall in January (last lunar year's) and again in December of one solar year", () => {
+    expect(expand({ freq: "lunarYearly", month: 12, day: 1, start: "2027-01-01" }, { from: "2027-01-01", to: "2027-12-31" })).toEqual(["2027-01-08", "2027-12-28"]);
+  });
+
+  test("interval, end and skipped dates work as for a solar yearly repeat", () => {
+    expect(expand({ ...추석, interval: 2 }, { from: "2026-01-01", to: "2030-12-31" })).toEqual(["2026-09-25", "2028-10-03", "2030-09-12"]);
+    expect(expand({ ...추석, until: "2027-12-31", except: ["2026-09-25"] }, { from: "2026-01-01", to: "2030-12-31" })).toEqual(["2027-09-15"]);
+  });
+
+  test("past the lunar table (2050) there are no dates rather than wrong ones", () => {
+    expect(expand(추석, { from: "2051-01-01", to: "2055-12-31" })).toEqual([]);
+  });
+});

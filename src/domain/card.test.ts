@@ -10,6 +10,8 @@ import {
   guessCategory,
   guessKind,
   itemFromCard,
+  lunarSeed,
+  nextLunarDate,
   splitInput,
   splitTitle,
   type Card,
@@ -366,5 +368,30 @@ describe("applyEdit", () => {
       item({ kind: "task", when: { kind: "single", date: today } }),
     );
     expect(applyEdit(opened, opened, formOf({}))).toEqual(opened);
+  });
+});
+
+describe("음력 yearly repeat on the card", () => {
+  test("item → card → item keeps the lunar rule", () => {
+    const lunar: Item = {
+      id: "mom",
+      title: "엄마 생신",
+      kind: "event",
+      categoryId: "c",
+      when: { kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5, start: "2026-12-07" } },
+      time: { kind: "anytime" },
+      done: [],
+    };
+
+    const card = cardFromItem(lunar, "2026-12-07");
+
+    expect(card).toMatchObject({ repeat: true, freq: "lunarYearly", yearMonth: 3, monthDay: 5 });
+    expect(itemFromCard(card, "mom").when).toEqual(lunar.when);
+  });
+
+  test("turning a date into a 음력 repeat starts from its lunar month and day; the next solar day is shown", () => {
+    expect(lunarSeed("2026-09-25")).toEqual({ yearMonth: 8, monthDay: 15 });
+    expect(lunarSeed("2060-01-01")).toEqual({ yearMonth: 1, monthDay: 1 });
+    expect(nextLunarDate(8, 15, "2026-09-26")).toBe("2027-09-15");
   });
 });

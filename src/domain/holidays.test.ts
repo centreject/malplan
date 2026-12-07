@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { addDays, makeDate, type IsoDate } from "./date";
-import { holidaysForYears, koreanHolidays, lunarToSolar, mergeHolidays, parseSpecialDays } from "./holidays";
+import { holidaysForYears, koreanHolidays, lunarOnYear, lunarToSolar, mergeHolidays, parseSpecialDays, solarToLunar } from "./holidays";
 
 function namesOn(year: number, dates: IsoDate[]): (string | undefined)[] {
   const holidays = koreanHolidays(year);
@@ -180,4 +180,29 @@ test("holidaysForYears merges years and skips years outside the lunar table", ()
   expect(holidays.get("2026-10-05")).toBe("대체공휴일");
   expect(holidays.get("2027-01-01")).toBe("신정");
   expect([...holidays.keys()].some((date) => date.startsWith("2099"))).toBe(false);
+});
+
+describe("solar ↔ lunar", () => {
+  test("every day the table covers converts to lunar and back", () => {
+    for (let date: IsoDate = "2020-01-25"; date <= "2050-12-31"; date = addDays(date, 1)) {
+      const lunar = solarToLunar(date);
+
+      expect(lunar, date).toBeDefined();
+      expect(lunarToSolar(lunar?.year ?? 0, lunar?.month ?? 0, lunar?.day ?? 0, lunar?.leap ?? false), date).toBe(date);
+    }
+  });
+
+  test("known dates: 설날 is 1/1, 추석 8/15, a leap month says so", () => {
+    expect(solarToLunar("2026-02-17")).toEqual({ year: 2026, month: 1, day: 1, leap: false });
+    expect(solarToLunar("2026-09-25")).toEqual({ year: 2026, month: 8, day: 15, leap: false });
+    expect(solarToLunar("2025-07-25")).toMatchObject({ year: 2025, month: 6, leap: true });
+    expect(solarToLunar("2019-12-31")).toBeUndefined();
+  });
+
+  test("lunarOnYear: 30일 falls back to 29일 in a short month; outside the table nothing", () => {
+    expect(lunarOnYear(2026, 8, 15)).toBe("2026-09-25");
+    expect(lunarOnYear(2027, 12, 30)).toBe(addDays(lunarToSolar(2028, 1, 1, false), -1));
+    expect(lunarOnYear(2051, 1, 1)).toBeUndefined();
+    expect(lunarOnYear(2026, 13, 1)).toBeUndefined();
+  });
 });
