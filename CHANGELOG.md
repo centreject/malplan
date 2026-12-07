@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.24 (2026-12-07)
 
 - Times are written one way everywhere: 9:00, 16:00, 19:30 (24-hour, no leading zero), instead of "16시" next to "19:30". Panes, details, search, the input preview, reminders and MCP answers all change.
 
