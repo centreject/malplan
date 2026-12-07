@@ -110,7 +110,7 @@ test("after a gap such as sleep, only items not yet started fire, with the time 
   const early = item("early", { time: { kind: "exact", start: { hour: 14, minute: 0 } } });
   const later = item("later", { time: { kind: "exact", start: { hour: 16, minute: 0 } } });
 
-  expect(dueReminders([early, later], today, at(13, 0), at(15, 55), 10).map((r) => r.body)).toEqual(["16시 (5분 후)"]);
+  expect(dueReminders([early, later], today, at(13, 0), at(15, 55), 10).map((r) => r.body)).toEqual(["16:00 (5분 후)"]);
 });
 
 test("an item added in the minute its reminder is due still fires", () => {
@@ -138,13 +138,13 @@ test("a slot honours its own setting: none, or a lead before the slot starts", (
 test("a slot reminded ahead says when", () => {
   const tomorrow = item("lunch", { when: { kind: "single", date: "2026-10-09" }, time: { kind: "slot", slot: "lunch" }, remindMinutes: 1440, place: "식당" });
 
-  expect(dueReminders([tomorrow], today, at(11, 59), at(12), 10).map((r) => r.body)).toEqual(["12시 · 식당 (내일)"]);
+  expect(dueReminders([tomorrow], today, at(11, 59), at(12), 10).map((r) => r.body)).toEqual(["12:00 · 식당 (내일)"]);
 });
 
 test("a reminder firing right at start time says 지금 instead of 0분 후", () => {
   const meeting = item("meeting", { time: { kind: "exact", start: { hour: 14, minute: 0 } } });
   const zeroLead = item("zero", { time: { kind: "exact", start: { hour: 15, minute: 0 } }, remindMinutes: 0 });
 
-  expect(dueReminders([meeting], today, at(13, 0), at(14, 0), 10).map((r) => r.body)).toEqual(["14시 (지금)"]);
-  expect(dueReminders([zeroLead], today, at(14, 59), at(15, 0), 10).map((r) => r.body)).toEqual(["15시 (지금)"]);
+  expect(dueReminders([meeting], today, at(13, 0), at(14, 0), 10).map((r) => r.body)).toEqual(["14:00 (지금)"]);
+  expect(dueReminders([zeroLead], today, at(14, 59), at(15, 0), 10).map((r) => r.body)).toEqual(["15:00 (지금)"]);
 });

@@ -25,7 +25,7 @@ describe("mcp tools", () => {
   test("preview reads dates with the app's parser and saves nothing", async () => {
     const { store, board, backend } = await seeded();
 
-    expect(previewSchedule(board, "내일 오후 3시 회사 회의", today)).toBe("저장하면: 회사 회의 · 10/6(화) · 15시 · 회사 · 일정");
+    expect(previewSchedule(board, "내일 오후 3시 회사 회의", today)).toBe("저장하면: 회사 회의 · 10/6(화) · 15:00 · 회사 · 일정");
     expect(previewSchedule(board, "", today)).toMatch(/^저장할 수 없습니다/);
     expect([...backend.files.keys()]).not.toContain("log-mcp.jsonl");
     expect(store.errors).toEqual([]);
@@ -160,9 +160,9 @@ describe("mcp tools", () => {
 
     const moved = await editSchedule(store, next, { id: "r1", text: "하루 미뤄", date: "2026-10-12", save: true }, today, () => "one");
 
-    expect(listSchedule(moved.next, today, 15)).toContain("10/13(화)\n  - 15시 회의");
+    expect(listSchedule(moved.next, today, 15)).toContain("10/13(화)\n  - 15:00 회의");
     expect(listSchedule(moved.next, today, 15)).not.toContain("10/12(월)");
-    expect(listSchedule(moved.next, today, 15)).toContain("10/19(월)\n  - 15시 회의");
+    expect(listSchedule(moved.next, today, 15)).toContain("10/19(월)\n  - 15:00 회의");
   });
 
   test("delete: a one-off at once, a repeating item only with a scope", async () => {

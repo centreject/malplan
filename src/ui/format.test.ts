@@ -6,8 +6,8 @@ test("reminder leads read the same everywhere", () => {
 });
 
 test("a time that ends after midnight says so", () => {
-  expect(timeLabel({ kind: "exact", start: { hour: 22, minute: 0 }, end: { hour: 1, minute: 0 } })).toBe("22시–다음 날 1시");
-  expect(timeLabel({ kind: "exact", start: { hour: 9, minute: 30 }, end: { hour: 10, minute: 0 } })).toBe("9:30–10시");
+  expect(timeLabel({ kind: "exact", start: { hour: 22, minute: 0 }, end: { hour: 1, minute: 0 } })).toBe("22:00–다음 날 1:00");
+  expect(timeLabel({ kind: "exact", start: { hour: 9, minute: 30 }, end: { hour: 10, minute: 0 } })).toBe("9:30–10:00");
 });
 
 test("recurrence labels name the interval", () => {

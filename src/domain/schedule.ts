@@ -231,8 +231,7 @@ export function monthCells(year: number, month: number, weekStart: Weekday): Iso
   return cells;
 }
 
+/** "9:00", "16:00", "19:30": one form everywhere, so 정각 and other times read alike in a column. */
 export function formatClock(clock: ClockTime): string {
-  return clock.minute === 0
-    ? `${clock.hour}시`
-    : `${clock.hour}:${String(clock.minute).padStart(2, "0")}`;
+  return `${clock.hour}:${String(clock.minute).padStart(2, "0")}`;
 }

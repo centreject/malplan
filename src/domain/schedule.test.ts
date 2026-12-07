@@ -180,8 +180,9 @@ describe("calendar grids", () => {
   });
 });
 
-test("clock shows minutes only when present", () => {
-  expect(formatClock({ hour: 16, minute: 0 })).toBe("16시");
+test("clock is always H:MM, on the hour too", () => {
+  expect(formatClock({ hour: 16, minute: 0 })).toBe("16:00");
+  expect(formatClock({ hour: 9, minute: 0 })).toBe("9:00");
   expect(formatClock({ hour: 16, minute: 30 })).toBe("16:30");
 });
 
