@@ -1,9 +1,8 @@
-# malplan 개인정보처리방침 (초안)
+# malplan 개인정보처리방침
 
-> 초안입니다. 게시 전에 운영자 이름, 연락처, 시행일을 채우고 내용을 확인하세요. Google OAuth 프로덕션 게시에는 이 문서를 인증한 도메인의 공개 페이지로 올려야 합니다.
+시행일: 2026년 12월 7일
 
-시행일: ____년 __월 __일
-운영자: ________ (연락처: ________)
+운영자: centreject (문의: [GitHub 이슈](https://github.com/centreject/malplan/issues))
 
 ## 1. 요약
 
@@ -51,4 +50,4 @@
 
 ## 6. 문의
 
-________ (이메일 또는 GitHub 이슈: https://github.com/centreject/malplan/issues)
+[GitHub 이슈](https://github.com/centreject/malplan/issues)에 남겨 주세요.
