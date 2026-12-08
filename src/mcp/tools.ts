@@ -273,7 +273,7 @@ export async function deleteSchedule(
 
   const next = {
     ...board,
-    items: occurrence === undefined ? board.items.filter((i) => i.id !== item.id) : deleteOccurrence(board.items, item, occurrence, scope),
+    items: occurrence === undefined ? board.items.filter((i) => i.id !== item.id) : deleteOccurrence(board.items, item.id, occurrence, scope),
   };
 
   const what = occurrence === undefined ? "" : ` (${day(occurrence)}${scope === "this" ? "만" : "부터"})`;

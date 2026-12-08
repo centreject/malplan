@@ -74,7 +74,7 @@ describe("editOccurrence", () => {
 
 describe("deleteOccurrence", () => {
   test("this only adds an exception", () => {
-    const result = deleteOccurrence([weekly], weekly, "2026-10-14", "this");
+    const result = deleteOccurrence([weekly], weekly.id, "2026-10-14", "this");
 
     expect(result[0]?.when).toEqual({
       kind: "recurring",
@@ -83,7 +83,7 @@ describe("deleteOccurrence", () => {
   });
 
   test("this and following ends the series the day before", () => {
-    const result = deleteOccurrence([weekly], weekly, "2026-10-14", "future");
+    const result = deleteOccurrence([weekly], weekly.id, "2026-10-14", "future");
 
     expect(result[0]?.when).toEqual({
       kind: "recurring",
@@ -92,8 +92,8 @@ describe("deleteOccurrence", () => {
   });
 
   test("this and following from the start, or all, removes the item", () => {
-    expect(deleteOccurrence([weekly], weekly, "2026-10-07", "future")).toEqual([]);
-    expect(deleteOccurrence([weekly], weekly, "2026-10-14", "all")).toEqual([]);
+    expect(deleteOccurrence([weekly], weekly.id, "2026-10-07", "future")).toEqual([]);
+    expect(deleteOccurrence([weekly], weekly.id, "2026-10-14", "all")).toEqual([]);
   });
 });
 
@@ -126,16 +126,24 @@ describe("splitting a series keeps every occurrence across month, year and leap-
 
   test("deleting this and following keeps only the earlier occurrences, across a year end", () => {
     const original: Item = { ...base, when: { kind: "recurring", rule: { freq: "monthly", day: 31, start: "2026-10-31" } } };
-    const kept = deleteOccurrence([original], original, "2027-01-31", "future");
+    const kept = deleteOccurrence([original], original.id, "2027-01-31", "future");
 
     expect(shown(kept, "2026-01-01", "2028-12-31")).toEqual(["2026-10-31", "2026-11-30", "2026-12-31"]);
   });
 
   test("skipping two occurrences one after another keeps both skips", () => {
-    const once = deleteOccurrence([weekly], weekly, "2026-10-21", "this");
-    const twice = deleteOccurrence(once, once[0] ?? weekly, "2026-10-14", "this");
+    const once = deleteOccurrence([weekly], weekly.id, "2026-10-21", "this");
+    const twice = deleteOccurrence(once, weekly.id, "2026-10-14", "this");
 
     expect(shown(twice, "2026-10-01", "2026-10-31")).toEqual(["2026-10-07", "2026-10-28"]);
+  });
+
+  test("skipping an occurrence keeps what changed since the caller's copy was taken", () => {
+    const now: Item = { ...weekly, title: "바뀐 제목", done: [...weekly.done, "2026-10-28"] };
+    const [series] = deleteOccurrence([now], weekly.id, "2026-10-14", "this");
+
+    expect(series?.title).toBe("바뀐 제목");
+    expect(series?.done).toEqual(now.done);
   });
 
   test("editing one occurrence keeps only that occurrence's done mark on the copy", () => {

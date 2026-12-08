@@ -377,16 +377,10 @@ export default function App() {
   const deleteItem = (id: string, scope: SeriesScope) => {
     const occurrence = confirm?.occurrence;
 
-    act("삭제했습니다", (board) => {
-      const original = board.items.find((item) => item.id === id);
-
-      return {
-        ...board,
-        items: original !== undefined && occurrence !== undefined
-          ? deleteOccurrence(board.items, original, occurrence, scope)
-          : board.items.filter((item) => item.id !== id),
-      };
-    });
+    act("삭제했습니다", (board) => ({
+      ...board,
+      items: occurrence !== undefined ? deleteOccurrence(board.items, id, occurrence, scope) : board.items.filter((item) => item.id !== id),
+    }));
     setConfirm(undefined);
   };
 
@@ -597,7 +591,7 @@ export default function App() {
     const remove = (scope: SeriesScope) => (board: Board) => ({
       ...board,
       items: item.when.kind === "recurring" && date !== undefined && scope !== "all"
-        ? deleteOccurrence(board.items, item, date, scope)
+        ? deleteOccurrence(board.items, item.id, date, scope)
         : board.items.filter((other) => other.id !== item.id),
     });
 

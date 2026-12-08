@@ -41,7 +41,14 @@ export function editOccurrence(
   return items.flatMap((item) => (item.id === original.id ? [head, tail] : [item]));
 }
 
-export function deleteOccurrence(items: Item[], original: Item, date: IsoDate, scope: SeriesScope): Item[] {
+/** Looked up by id in `items`, so a caller holding an older copy never writes its stale fields back. */
+export function deleteOccurrence(items: Item[], id: string, date: IsoDate, scope: SeriesScope): Item[] {
+  const original = items.find((item) => item.id === id);
+
+  if (original === undefined) {
+    return items;
+  }
+
   const rule = recurrenceOf(original);
 
   if (rule === undefined || scope === "all" || (scope === "future" && date <= rule.start)) {

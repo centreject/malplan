@@ -280,7 +280,12 @@ async function readLogs(backend: Backend, errors: string[], files = new Map<stri
     errors.push(...log.errors.map((e) => `${name} ${e}`));
     files.set(name, log.changes);
 
-    for (const change of log.changes) logs.set(change.device, [...(logs.get(change.device) ?? []), change]);
+    for (const change of log.changes) {
+      const list = logs.get(change.device);
+
+      if (list === undefined) logs.set(change.device, [change]);
+      else list.push(change);
+    }
   }
 
   for (const [device, changes] of logs) {
