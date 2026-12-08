@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.28 (2026-12-08)
+
+- Deleting one occurrence (or "이후 전부") of a repeating item from the right-click menu no longer brings back a title or done mark that changed while the menu was open.
+- The input preview marks a time past midnight with "다음 날", as the panes do.
+- Reading and appending to the sync logs no longer copies a whole log per line.
+
 ## 0.2.27 (2026-12-08)
 
 - Google sign-in: a sign-in that leaves the Drive permission unticked is refused with a note to allow it, instead of connecting and then failing every sync. A failed sign-in names Google's reason (for example invalid_client) instead of "HTTP 400".
