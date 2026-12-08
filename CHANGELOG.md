@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.27 (2026-12-08)
+
+- Google sign-in: a sign-in that leaves the Drive permission unticked is refused with a note to allow it, instead of connecting and then failing every sync. A failed sign-in names Google's reason (for example invalid_client) instead of "HTTP 400".
+
 ## 0.2.26 (2026-12-07)
 
 - Google Drive sync is switched on in release builds: 저장 · 백업 shows "Google로 로그인해 Drive 연결". Only the app's hidden Drive space (`drive.appdata`) is used.
