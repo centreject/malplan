@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { loadStored, saveStored } from "../storage/localStore";
 import { replySchema, type Prompt, type ReplyJsonSchema } from "./extract";
 import { LOCAL_ORIGIN, localServer, MANUAL_SERVER } from "./localServer";
+import { errorText } from "../errorText";
 
 export const PROVIDERS = [
   { id: "local", name: "로컬 (이 PC에서 처리)" },
@@ -252,7 +253,7 @@ const HTTP_STATUS_TEXT = new Map([
 
 /** Plain Korean for a failed request. The app's HTTP client can reject with a bare string. */
 export function connectionErrorText(error: Error | string): string {
-  const message = error instanceof Error ? error.message : error;
+  const message = errorText(error);
   // "HTTP 401" from openAiCompatible, "401 {...}" from the Anthropic SDK.
   const status = /^(?:HTTP )?([45]\d\d)\b/.exec(message)?.[1];
 

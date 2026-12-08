@@ -1,6 +1,7 @@
 import { compact, loadState } from "./compact";
 import { applyChanges, emptyState, materialize, type Entities, type State } from "./merge";
 import { DELETED, emptySnapshot, parseLog, parseSnapshot, type Change, type EntityKind, type Json, type ParsedSnapshot, type Snapshot } from "./schema";
+import { errorText } from "../errorText";
 
 /** A folder of sync files: local, NAS or Drive appData. */
 export interface Backend {
@@ -200,7 +201,10 @@ export class SyncStore {
     await this.#backend.append(logName(this.#deviceId), toLines(changes));
     this.#lastTs = ts;
     this.#state = applyChanges(this.#state, changes);
-    this.#logs.set(this.#deviceId, [...(this.#logs.get(this.#deviceId) ?? []), ...changes]);
+    const own = this.#logs.get(this.#deviceId);
+
+    if (own === undefined) this.#logs.set(this.#deviceId, changes);
+    else own.push(...changes);
   }
 
   remove(entity: EntityKind, id: string): Promise<void> {
@@ -271,7 +275,7 @@ async function readLogs(backend: Backend, errors: string[], files = new Map<stri
     } catch (error) {
       if (OWN_LOG_NAME.test(name)) throw error;
 
-      errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${name}: ${errorText(error)}`);
       continue;
     }
 

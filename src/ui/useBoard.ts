@@ -10,6 +10,7 @@ import { loadStored, saveStored } from "../storage/localStore";
 import { EntityKindSchema, JsonSchema } from "../storage/schema";
 import { copyInto, Outbox, SyncStore, type Backend } from "../storage/store";
 import { report } from "./report";
+import { errorText } from "../errorText";
 
 const EMPTY: Board = { items: [], categories: [], tabs: [ALL_TAB] };
 
@@ -77,7 +78,7 @@ export function useBoard(seed: () => Board) {
       // One append (one disk sync) per flush, not one per field.
       await outbox.flush(target);
     } catch (error) {
-      report(`save failed: ${error instanceof Error ? error.message : String(error)}`);
+      report(`save failed: ${errorText(error)}`);
     }
 
     setUnsaved(outbox.size);
@@ -148,7 +149,7 @@ export function useBoard(seed: () => Board) {
           }
         } catch (error) {
           if (driveRef.current === activeDrive) {
-            report(`drive sync failed: ${errorText(error instanceof Error ? error : String(error))}`);
+            report(`drive sync failed: ${errorText(error)}`);
 
             if (error instanceof AuthExpiredError) {
               driveAuthExpired.current = true;
@@ -362,10 +363,6 @@ export async function folderHasData(dir: string | undefined): Promise<boolean> {
 }
 
 /** Tauri commands reject with the Rust error string, not an Error. */
-function errorText(error: Error | string): string {
-  return error instanceof Error ? error.message : error;
-}
-
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, i) => item === b[i]);
 }

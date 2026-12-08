@@ -13,6 +13,7 @@ import {
   type SpecialDaysStatus,
 } from "../domain/specialDays";
 import { loadStored, readStored, saveStored, writeStored } from "../storage/localStore";
+import { errorText } from "../errorText";
 
 export type { SpecialDaysStatus };
 
@@ -94,7 +95,7 @@ export function useSpecialDays(apiKey: string, years: number[], now: number) {
       } catch (error) {
         if (!cancelled) {
           // A network error can quote the request URL, and with it the key: settings show it, so the key goes.
-          const message = (error instanceof Error ? error.message : String(error)).replace(/serviceKey=[^&\s]*/g, "serviceKey=***");
+          const message = errorText(error).replace(/serviceKey=[^&\s]*/g, "serviceKey=***");
 
           setSettled({ run, attempt: requested, failure: message });
         }

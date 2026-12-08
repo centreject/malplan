@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { defaultSyncDir } from "../storage/backends";
 import { cancelSignIn } from "../storage/googleAuth";
 import { folderHasData, type FolderMode } from "./useBoard";
+import { errorText } from "../errorText";
 
 type StorageSettingsProps = {
   dir: string | undefined;
@@ -54,7 +55,7 @@ export function StorageSettings({ dir, errors, unsaved, onSwitch, drive }: Stora
     try {
       await work();
     } catch (error) {
-      setFailure(`폴더를 바꾸지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
+      setFailure(`폴더를 바꾸지 못했습니다: ${errorText(error)}`);
     } finally {
       setBusy(false);
     }
@@ -96,7 +97,7 @@ export function StorageSettings({ dir, errors, unsaved, onSwitch, drive }: Stora
     try {
       await work();
     } catch (error) {
-      setFailure(`${failed}: ${error instanceof Error ? error.message : String(error)}`);
+      setFailure(`${failed}: ${errorText(error)}`);
     } finally {
       if (browserWait) {
         signingInRef.current = false;
