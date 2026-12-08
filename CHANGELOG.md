@@ -2,7 +2,7 @@
 
 ## 0.2.26 (2026-12-07)
 
-- Google Drive sync is switched on in release builds: 저장 · 백업 shows "Google로 로그인해 Drive 연결". Only the app's hidden Drive space (`drive.appdata`) is used. While the Google app is in testing, only registered test users can sign in, and the sign-in lasts 7 days.
+- Google Drive sync is switched on in release builds: 저장 · 백업 shows "Google로 로그인해 Drive 연결". Only the app's hidden Drive space (`drive.appdata`) is used.
 
 ## 0.2.25 (2026-12-07)
 
