@@ -3,7 +3,7 @@
 // handles what must be computed exactly.
 import { addDays, addMonths, dayNumber, daysInMonth, makeDate, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { lunarToSolar } from "../domain/holidays";
-import { expand, type Recurrence } from "../domain/recurrence";
+import { nextLunarDate, type Recurrence } from "../domain/recurrence";
 import { normalizeNumbers } from "./koreanNumbers";
 
 export type Slot = "morning" | "lunch" | "dinner" | "night";
@@ -694,7 +694,7 @@ function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
     return undefined;
   }
 
-  const date = expand({ freq: "lunarYearly", month: Number(match[1]), day: Number(match[2]), start: today }, { from: today, to: addDays(today, 400) })[0];
+  const date = nextLunarDate(Number(match[1]), Number(match[2]), today);
 
   if (date === undefined) {
     flags.push("checkDate");

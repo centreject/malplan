@@ -1,12 +1,12 @@
 // The confirm/edit screen works on a flat, form-shaped Card; these pure
 // functions convert between it, the parser's result and the stored Item.
 import { parseKorean, type ClockTime, type Flag, type ParseResult, type Slot } from "../parse/parseKorean";
-import { addDays, partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
+import { partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
 import { addNamedCategory } from "./categories";
 import { guessCategory } from "./categoryKinds";
 import type { Category, ChecklistEntry, Item, ItemTime, ItemWhen } from "./item";
 import { solarToLunar } from "./holidays";
-import { expand, type Recurrence } from "./recurrence";
+import type { Recurrence } from "./recurrence";
 
 export type CardKind = "event" | "task" | "undated";
 
@@ -130,10 +130,6 @@ export function lunarSeed(date: IsoDate): Pick<Card, "yearMonth" | "monthDay"> {
   return { yearMonth: lunar.month, monthDay: lunar.day };
 }
 
-/** The first date of a 음력 yearly repeat on or after `from`, to show which solar day it lands on. */
-export function nextLunarDate(month: number, day: number, from: IsoDate): IsoDate | undefined {
-  return expand({ freq: "lunarYearly", month, day, start: from }, { from, to: addDays(from, 400) })[0];
-}
 
 export type TitleSplit = { title: string; note: string };
 

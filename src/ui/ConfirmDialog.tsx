@@ -1,7 +1,8 @@
 import { CircleAlert, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { categoryClass } from "../domain/categories";
-import { NEW_CATEGORY, cardErrors, lunarSeed, nextLunarDate, repeatSeed, type Card, type CardErrors, type CardKind, type Draft, type RepeatFreq } from "../domain/card";
+import { NEW_CATEGORY, cardErrors, lunarSeed, repeatSeed, type Card, type CardErrors, type CardKind, type Draft, type RepeatFreq } from "../domain/card";
+import { nextLunarDate } from "../domain/recurrence";
 import type { IsoDate, Weekday } from "../domain/date";
 import type { Category, ItemTime } from "../domain/item";
 import { NO_REMINDER } from "../domain/reminders";

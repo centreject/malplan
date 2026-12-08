@@ -9,7 +9,7 @@ import { deleteSecret, readSecret, saveSecret } from "./secrets";
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 
 /** Name of the refresh token in the Credential Manager. */
-export const REFRESH_SECRET = "google-refresh-token";
+const REFRESH_SECRET = "google-refresh-token";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
@@ -86,7 +86,9 @@ export class AuthExpiredError extends Error {
   }
 }
 
-async function tokenRequest(fields: Record<string, string>, fetcher: typeof fetch, now: number): Promise<Tokens> {
+const TokenErrorSchema = v.object({ error: v.string() });
+
+async function tokenRequest(fields: Record<string, string>, fetcher: typeof fetch, now: number): Promise<Tokens & { scope: string | undefined }> {
   const response = await fetcher(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -95,7 +97,14 @@ async function tokenRequest(fields: Record<string, string>, fetcher: typeof fetc
   });
 
   if (response.status === 400 || response.status === 401) {
-    throw new AuthExpiredError(response.status);
+    // A refused refresh means the grant is gone; a refused code exchange is a setup or flow error worth naming.
+    if (fields.grant_type === "refresh_token") {
+      throw new AuthExpiredError(response.status);
+    }
+
+    const body = v.safeParse(TokenErrorSchema, await response.json().catch(() => undefined));
+
+    throw new Error(`로그인하지 못했습니다. (${body.success ? body.output.error : `HTTP ${response.status}`})`);
   }
 
   if (!response.ok) {
@@ -104,15 +113,22 @@ async function tokenRequest(fields: Record<string, string>, fetcher: typeof fetc
 
   const parsed = v.parse(TokenSchema, await response.json());
 
-  return { access: parsed.access_token, expiresAt: now + parsed.expires_in * 1000, refresh: parsed.refresh_token };
+  return { access: parsed.access_token, expiresAt: now + parsed.expires_in * 1000, refresh: parsed.refresh_token, scope: parsed.scope };
 }
 
-export function exchangeCode(client: GoogleClient, code: string, verifier: string, redirect: string, fetcher: typeof fetch, now: number): Promise<Tokens> {
-  return tokenRequest(
+/** Throws when the user unticked the Drive permission on the consent screen: every Drive call would then fail. */
+export async function exchangeCode(client: GoogleClient, code: string, verifier: string, redirect: string, fetcher: typeof fetch, now: number): Promise<Tokens> {
+  const { scope, ...tokens } = await tokenRequest(
     { client_id: client.id, client_secret: client.secret, code, code_verifier: verifier, redirect_uri: redirect, grant_type: "authorization_code" },
     fetcher,
     now,
   );
+
+  if (scope !== undefined && !scope.split(" ").includes(DRIVE_SCOPE)) {
+    throw new Error("Google Drive 권한이 허용되지 않았습니다. 다시 로그인해 Drive 접근을 허용해 주세요.");
+  }
+
+  return tokens;
 }
 
 /** Access tokens for Drive calls, refreshed a minute before they expire. `now` is the clock seam. */

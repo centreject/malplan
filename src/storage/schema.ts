@@ -14,7 +14,7 @@ export const EntityKindSchema = v.picklist(["item", "category", "tab", "settings
 export type EntityKind = v.InferOutput<typeof EntityKindSchema>;
 
 /** One field write. `ts` is the writing device's clock in ms at edit time. */
-export const ChangeSchema = v.object({
+const ChangeSchema = v.object({
   ts: v.pipe(v.number(), v.safeInteger()),
   device: v.pipe(v.string(), v.minLength(1)),
   entity: EntityKindSchema,
@@ -25,7 +25,7 @@ export const ChangeSchema = v.object({
 
 export type Change = v.InferOutput<typeof ChangeSchema>;
 
-export const SnapshotSchema = v.object({
+const SnapshotSchema = v.object({
   version: v.literal(1),
   compactedAt: v.number(),
   /** Per device: the highest ts folded in. Log entries at or below it are already in `entities`. */

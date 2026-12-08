@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { IsoDate } from "../domain/date";
+import { makeDate, type IsoDate } from "../domain/date";
 
 export type Now = { today: IsoDate; minutes: number };
 
@@ -14,11 +14,7 @@ function currentDate(): Date {
 function read(): Now {
   const date = currentDate();
 
-  const today = [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  const today = makeDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
 
   return { today, minutes: date.getHours() * 60 + date.getMinutes() };
 }

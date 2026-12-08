@@ -42,7 +42,7 @@ export type LocalServer = {
   stop: () => Promise<void>;
 };
 
-export const SERVER_DEFAULTS: ServerOptions = { idleMs: 10 * 60_000, readyTimeoutMs: 60_000, pollMs: 250 };
+const SERVER_DEFAULTS: ServerOptions = { idleMs: 10 * 60_000, readyTimeoutMs: 60_000, pollMs: 250 };
 
 const WARMUP_TIMEOUT_MS = 30_000;
 

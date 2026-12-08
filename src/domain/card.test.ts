@@ -11,12 +11,12 @@ import {
   guessKind,
   itemFromCard,
   lunarSeed,
-  nextLunarDate,
   splitInput,
   splitTitle,
   type Card,
 } from "./card";
 import type { Category, Item } from "./item";
+import { nextLunarDate } from "./recurrence";
 
 // 2026-10-05 is a Monday.
 const today = "2026-10-05";

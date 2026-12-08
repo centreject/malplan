@@ -28,7 +28,7 @@ export function parseGold(jsonl: string): GoldRow[] {
     .flatMap((line) => (line.trim() === "" ? [] : [v.parse(GoldRowSchema, JSON.parse(line))]));
 }
 
-export function judge(row: GoldRow): Verdict {
+function judge(row: GoldRow): Verdict {
   const parsed = parseKorean(row.text, row.ref.slice(0, 10));
   const found = parsed.date !== undefined || parsed.time !== undefined;
 

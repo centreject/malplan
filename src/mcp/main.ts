@@ -9,7 +9,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import * as v from "valibot";
-import { isRealDate, type IsoDate } from "../domain/date";
+import { isRealDate, makeDate, type IsoDate } from "../domain/date";
 import { SyncStore, type Backend } from "../storage/store";
 import { addSchedule, completeTask, deleteSchedule, editSchedule, findSchedule, listSchedule, loadBoard, previewSchedule, uncompleteTask } from "./tools";
 
@@ -104,7 +104,7 @@ function syncDir(args: string[]): string {
 function localToday(): IsoDate {
   const now = new Date();
 
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  return makeDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 /** Minutes after midnight now, for "10분 후". */

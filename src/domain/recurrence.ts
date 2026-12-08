@@ -78,6 +78,11 @@ function lunarDates(rule: Recurrence & { freq: "lunarYearly" }, first: IsoDate, 
   return dates;
 }
 
+/** The first date of a 음력 yearly repeat on or after `from` (a lunar year is at most 385 days), or none past the table. */
+export function nextLunarDate(month: number, day: number, from: IsoDate): IsoDate | undefined {
+  return lunarDates({ freq: "lunarYearly", month, day, start: from }, from, fromDayNumber(dayNumber(from) + 400))[0];
+}
+
 const MS_PER_DAY = 86_400_000;
 
 /** 0 = Sunday … 6 = Saturday, of day number `n` (1970-01-01 was a Thursday). */

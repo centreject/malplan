@@ -3,7 +3,7 @@ import { AuthExpiredError, authorizationUrl, base64Url, DRIVE_SCOPE, exchangeCod
 
 const client: GoogleClient = { id: "id.apps.googleusercontent.com", secret: "public-secret" };
 
-type TokenAnswer = { access_token?: string; expires_in?: number; refresh_token?: string };
+type TokenAnswer = { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string };
 
 /** A token endpoint that records the form it got and answers from a queue. */
 function tokenEndpoint(answers: { status?: number; body: TokenAnswer }[]) {
@@ -61,6 +61,16 @@ describe("google sign-in", () => {
     expect(await exchangeCode(client, "c", "ver", "http://127.0.0.1:5000", fetcher, 1_000)).toEqual({ access: "a1", expiresAt: 3_601_000, refresh: "r1" });
     expect(Object.fromEntries(forms[0] ?? [])).toMatchObject({ code: "c", code_verifier: "ver", grant_type: "authorization_code", redirect_uri: "http://127.0.0.1:5000" });
     await expect(exchangeCode(client, "c", "ver", "r", fetcher, 0)).rejects.toThrow();
+  });
+
+  test("a sign-in without the Drive permission, or one Google refuses, fails with the reason", async () => {
+    const { fetcher } = tokenEndpoint([
+      { body: { access_token: "a1", expires_in: 3600, refresh_token: "r1", scope: "openid" } },
+      { status: 401, body: { error: "invalid_client" } },
+    ]);
+
+    await expect(exchangeCode(client, "c", "ver", "r", fetcher, 0)).rejects.toThrow("Drive 권한");
+    await expect(exchangeCode(client, "c", "ver", "r", fetcher, 0)).rejects.toThrow("(invalid_client)");
   });
 
   test("the session reuses its access token and refreshes a minute before it expires", async () => {
