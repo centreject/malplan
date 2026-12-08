@@ -1,5 +1,12 @@
 import { readStored, writeStored } from "../storage/localStore";
 
+/** The stored id if it is still one of `options`, else `fallback`. */
+function loadChoice<T extends string>(key: string, options: readonly { id: T }[], fallback: T): T {
+  const saved = readStored(key);
+
+  return options.find((option) => option.id === saved)?.id ?? fallback;
+}
+
 export const THEMES = [
   {
     id: "bus",
@@ -32,9 +39,7 @@ export type ThemeId = (typeof THEMES)[number]["id"];
 const STORAGE_KEY = "malplan.theme";
 
 export function loadTheme(): ThemeId {
-  const saved = readStored(STORAGE_KEY);
-
-  return THEMES.find((theme) => theme.id === saved)?.id ?? "bus";
+  return loadChoice(STORAGE_KEY, THEMES, "bus");
 }
 
 export function saveTheme(theme: ThemeId): void {
@@ -53,9 +58,7 @@ export type SchemeId = (typeof SCHEMES)[number]["id"];
 const SCHEME_KEY = "malplan.scheme";
 
 export function loadScheme(): SchemeId {
-  const saved = readStored(SCHEME_KEY);
-
-  return SCHEMES.find((scheme) => scheme.id === saved)?.id ?? "system";
+  return loadChoice(SCHEME_KEY, SCHEMES, "system");
 }
 
 export function saveScheme(scheme: SchemeId): void {
@@ -78,9 +81,7 @@ export type TextSizeId = (typeof TEXT_SIZES)[number]["id"];
 const TEXT_SIZE_KEY = "malplan.textSize";
 
 export function loadTextSize(): TextSizeId {
-  const saved = readStored(TEXT_SIZE_KEY);
-
-  return TEXT_SIZES.find((size) => size.id === saved)?.id ?? "normal";
+  return loadChoice(TEXT_SIZE_KEY, TEXT_SIZES, "normal");
 }
 
 export function saveTextSize(size: TextSizeId): void {

@@ -1,6 +1,6 @@
 // Data for the list page: every task by section, and recurring items grouped by the day they happen.
 import type { IsoDate, Weekday } from "./date";
-import { WEEKDAY_NAMES, recurrenceLabel } from "./format";
+import { WEEKDAY_NAMES, nthWeekdayLabel, recurrenceLabel } from "./format";
 import type { Item } from "./item";
 import { expand, type Recurrence } from "./recurrence";
 import { firstOccurrence, isDone, missedDates } from "./schedule";
@@ -69,7 +69,7 @@ function groupKeys(rule: Recurrence, weekStart: Weekday): [string, string, numbe
     case "monthly":
       return "day" in rule
         ? [[`md${rule.day}`, `매월 ${rule.day}일`, 200 + rule.day]]
-        : [[`mn${rule.nth}-${rule.weekday}`, `매월 ${rule.nth === -1 ? "마지막" : `${rule.nth}째`} ${WEEKDAY_NAMES[rule.weekday]}요일`, 300 + (rule.nth === -1 ? 9 : rule.nth) * 10 + rule.weekday]];
+        : [[`mn${rule.nth}-${rule.weekday}`, `매월 ${nthWeekdayLabel(rule.nth, rule.weekday)}`, 300 + (rule.nth === -1 ? 9 : rule.nth) * 10 + rule.weekday]];
     case "yearly":
       return [[`y${rule.month}-${rule.day}`, `매년 ${rule.month}/${rule.day}`, 400 + rule.month * 40 + rule.day]];
     case "lunarYearly":

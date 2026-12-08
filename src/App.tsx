@@ -1,7 +1,7 @@
 import { AppWindow, Bell, CalendarDays, HardDrive, Info, Palette, Plug, Sparkles, Tags } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ContextMenu, DayMenu, ItemMenu, type MenuAction, type MenuRequest } from "./ui/ContextMenu";
-import { NEW_CATEGORY, applyEdit, cardFromItem, cardFromParse, commitCards, splitInput, type Draft } from "./domain/card";
+import { NEW_CATEGORY, applyEdit, cardFromItem, cardFromParse, commitCards, splitInput, type Card, type Draft } from "./domain/card";
 import { addCorrections, loadCorrections } from "./llm/corrections";
 import { REPEAT_DATE_REFUSAL, applyEditCommand, type EditResult } from "./domain/editCommand";
 import { revertChange } from "./domain/undo";
@@ -24,7 +24,7 @@ import { parseKorean } from "./parse/parseKorean";
 import { ItemDetail } from "./ui/ItemDetail";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { addCategory, addNamedCategory, customColorCss, deleteCategory, recolorCategory, renameCategory, setCustomColor } from "./domain/categories";
-import { ALL_TAB_ID, addTab, deleteTab, moveTab, updateTab, type CalendarTab } from "./domain/tabs";
+import { ALL_TAB, ALL_TAB_ID, addTab, deleteTab, moveTab, updateTab, type CalendarTab } from "./domain/tabs";
 import { CategorySettings } from "./ui/CategorySettings";
 import { MonthPane } from "./ui/MonthPane";
 import { SAMPLE_CATEGORIES, sampleItems } from "./ui/sampleData";
@@ -54,8 +54,6 @@ import { useNow } from "./ui/useNow";
 import { WeekPane } from "./ui/WeekPane";
 import { WeekPicker } from "./ui/WeekPicker";
 import "./styles.css";
-
-const ALL_TAB: CalendarTab = { id: ALL_TAB_ID, name: "전체", categoryIds: undefined };
 
 /** First run: default categories. The dev build also gets synthetic items and example tabs. */
 function firstBoard(today: IsoDate) {
@@ -175,11 +173,11 @@ export default function App() {
   /** Bumped per dialog so late AI answers for a closed dialog are dropped. */
   const aiSession = useRef(0);
 
-  /** A blank form for direct entry, no AI, dated `date`. */
-  const openBlank = (date: IsoDate) => {
+  /** A blank form for direct entry, no AI, dated `date`; `preset` fills fields ahead (a new repeating task). */
+  const openBlank = (date: IsoDate, preset: Partial<Card> = {}) => {
     // An AI answer still on its way belongs to the sentence before: it must not land on this form.
     aiSession.current += 1;
-    setConfirm({ drafts: [{ id: crypto.randomUUID(), card: cardFromParse(parseKorean("", date), date, categories) }], editing: false });
+    setConfirm({ drafts: [{ id: crypto.randomUUID(), card: { ...cardFromParse(parseKorean("", date), date, categories), ...preset } }], editing: false });
     setAi({ extractions: new Map(), inputs: new Map(), note: undefined });
   };
 
@@ -241,10 +239,13 @@ export default function App() {
   const commandRun = useRef(0);
 
   /** Clicking a saved item shows its details first; 수정 there opens the editor. */
-  const openEdit = (item: Item, date?: IsoDate) => {
+  const openEdit = (item: Item, date?: IsoDate) => showDetail({ item, date });
+
+  /** Opens, changes or (undefined) closes the detail view; a "말로 고치기" answer still on its way is dropped. */
+  const showDetail = (next: { item: Item; date: IsoDate | undefined } | undefined) => {
     commandRun.current += 1;
     setCommandNote(undefined);
-    setDetail({ item, date });
+    setDetail(next);
   };
 
   const openEditor = (item: Item, date?: IsoDate, edited?: EditResult) => {
@@ -300,8 +301,7 @@ export default function App() {
       return;
     }
 
-    setCommandNote(undefined);
-    setDetail(undefined);
+    showDetail(undefined);
     openEditor(target.item, target.date, result);
   };
 
@@ -583,7 +583,7 @@ export default function App() {
     ];
 
     if (key !== undefined) {
-      actions.push({ label: item.done.includes(key) ? "완료 취소" : "완료", run: () => toggleDone(item, key) });
+      actions.push({ label: item.done.includes(key) ? "완료 취소" : "완료", run: () => toggleDone(item, date) });
     }
 
     actions.push({ label: "복제", run: () => act("복제했습니다", (board) => ({ ...board, items: [...board.items, { ...duplicate(item), id: crypto.randomUUID() }] })) });
@@ -683,13 +683,7 @@ export default function App() {
             onDelete={(target) => {
               act("삭제했습니다", (board) => ({ ...board, items: board.items.filter((item) => item.id !== target.id) }));
             }}
-            onAddRecurring={() => {
-              aiSession.current += 1;
-              const base = cardFromParse(parseKorean("", now.today), now.today, categories);
-
-              setConfirm({ drafts: [{ id: crypto.randomUUID(), card: { ...base, kind: "task", repeat: true } }], editing: false });
-              setAi({ extractions: new Map(), inputs: new Map(), note: undefined });
-            }}
+            onAddRecurring={() => openBlank(now.today, { kind: "task", repeat: true })}
           />
         </main>
       )}
@@ -947,22 +941,14 @@ export default function App() {
           commandNote={commandNote}
           onCommandFocus={() => prestartAi(buildEditPrompt(cardFromItem(liveDetail.item, now.today), "", categories).system)}
           onCommand={(text) => void runCommand(liveDetail, text)}
-          onClose={() => {
-            commandRun.current += 1;
-            setCommandNote(undefined);
-            setDetail(undefined);
-          }}
+          onClose={() => showDetail(undefined)}
           onEdit={() => {
-            commandRun.current += 1;
-            setCommandNote(undefined);
-            setDetail(undefined);
+            showDetail(undefined);
             openEditor(liveDetail.item, liveDetail.date);
           }}
-          onToggle={(key) => {
-            commandRun.current += 1;
-            setCommandNote(undefined);
-            setDetail(undefined);
-            toggleDone(liveDetail.item, key);
+          onToggle={() => {
+            showDetail(undefined);
+            toggleDone(liveDetail.item, liveDetail.date);
           }}
           onCheck={(index) => {
             const tick = (item: Item): Item => ({ ...item, checklist: (item.checklist ?? []).map((entry, i) => (i === index ? { ...entry, done: !entry.done } : entry)) });
@@ -971,9 +957,7 @@ export default function App() {
             persisted.update((board) => ({ ...board, items: board.items.map((item) => (item.id === liveDetail.item.id ? tick(item) : item)) }));
           }}
           onDelete={() => {
-            commandRun.current += 1;
-            setCommandNote(undefined);
-            setDetail(undefined);
+            showDetail(undefined);
             act("삭제했습니다", (board) => ({ ...board, items: board.items.filter((item) => item.id !== liveDetail.item.id) }));
           }}
         />

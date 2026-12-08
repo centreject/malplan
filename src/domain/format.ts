@@ -1,8 +1,39 @@
 // Korean labels the domain needs (list groups, edit summaries); the UI re-exports them from ui/format.
-import { partsOf, type IsoDate } from "./date";
+import { partsOf, type IsoDate, type Weekday } from "./date";
+import type { ItemTime } from "./item";
 import type { Recurrence } from "./recurrence";
+import { endsNextDay, formatClock } from "./schedule";
+import type { Slot } from "../parse/parseKorean";
 
 export const WEEKDAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+export const SLOT_NAMES: Record<Slot, string> = {
+  morning: "아침",
+  lunch: "점심",
+  dinner: "저녁",
+  night: "밤",
+};
+
+/** "9:00", "22:00–다음 날 1:00", "저녁", "미정". */
+export function timeLabel(time: ItemTime): string {
+  switch (time.kind) {
+    case "undecided":
+      return "미정";
+    case "anytime":
+      return "아무때나";
+    case "slot":
+      return SLOT_NAMES[time.slot];
+    case "exact":
+      if (time.end === undefined) return formatClock(time.start);
+
+      return `${formatClock(time.start)}–${endsNextDay(time) ? "다음 날 " : ""}${formatClock(time.end)}`;
+  }
+}
+
+/** "둘째 주 화요일" as a monthly rule says it: "2째 화요일", "마지막 금요일". */
+export function nthWeekdayLabel(nth: number, weekday: Weekday): string {
+  return `${nth === -1 ? "마지막" : `${nth}째`} ${WEEKDAY_NAMES[weekday]}요일`;
+}
 
 export function shortDate(date: IsoDate): string {
   const { month, day } = partsOf(date);
@@ -26,7 +57,7 @@ export function recurrenceLabel(rule: Recurrence): string {
     }
 
     case "monthly": {
-      const on = "day" in rule ? `${rule.day}일` : `${rule.nth === -1 ? "마지막" : `${rule.nth}째`} ${WEEKDAY_NAMES[rule.weekday]}요일`;
+      const on = "day" in rule ? `${rule.day}일` : nthWeekdayLabel(rule.nth, rule.weekday);
 
       return `${every("개월", "매월")} ${on}${until}`;
     }

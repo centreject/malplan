@@ -13,7 +13,6 @@ import { isRealDate, makeDate, type IsoDate } from "../domain/date";
 import { SyncStore, type Backend } from "../storage/store";
 import { addSchedule, completeTask, deleteSchedule, editSchedule, findSchedule, listSchedule, loadBoard, previewSchedule, uncompleteTask } from "./tools";
 
-/** The sync folder on disk, written the same way as the app's Rust side: append + fsync, replace via rename. */
 /**
  * Only a missing file or folder reads as empty. A locked or unreadable one (OneDrive, an open handle) fails the call,
  * so a tool never writes over data it could not read.
@@ -26,6 +25,7 @@ function missing<T>(error: NodeJS.ErrnoException, empty: T): T {
   throw error;
 }
 
+/** The sync folder on disk, written the same way as the app's Rust side: append + fsync, replace via rename. */
 class NodeFolder implements Backend {
   readonly #dir: string;
 

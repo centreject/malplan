@@ -2,7 +2,7 @@
 // Dates are always read by the app's own parser from a Korean sentence: the calling model never computes them.
 import { cardErrors, cardFromItem, cardFromParse, commitCards, itemFromCard, type Card } from "../domain/card";
 import { addDays, weekdayOf, type IsoDate } from "../domain/date";
-import { WEEKDAY_NAMES, recurrenceLabel, shortDate } from "../domain/format";
+import { WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { Category, Item } from "../domain/item";
 import { REPEAT_DATE_REFUSAL, applyEditCommand } from "../domain/editCommand";
 import { doneKey, occurrencesOn, occursOn } from "../domain/schedule";
@@ -11,7 +11,6 @@ import { searchItems } from "../domain/search";
 import { parseKorean } from "../parse/parseKorean";
 import { boardFromEntities, boardWrites, type Board } from "../storage/board";
 import type { SyncStore } from "../storage/store";
-import { timeLabel } from "../ui/format";
 
 export async function loadBoard(store: SyncStore): Promise<Board> {
   await store.load();

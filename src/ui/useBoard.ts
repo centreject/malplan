@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ALL_TAB_ID } from "../domain/tabs";
+import { ALL_TAB } from "../domain/tabs";
 import { deviceId, loadSyncDir, openBackend, saveSyncDir } from "../storage/backends";
 import { connectDrive, disconnectDrive, forgetDriveSync, savedDriveLink, type DriveLink } from "../storage/driveLink";
 import { AuthExpiredError, GOOGLE_CLIENT } from "../storage/googleAuth";
@@ -11,7 +11,7 @@ import { EntityKindSchema, JsonSchema } from "../storage/schema";
 import { copyInto, Outbox, SyncStore, type Backend } from "../storage/store";
 import { report } from "./report";
 
-const EMPTY: Board = { items: [], categories: [], tabs: [{ id: ALL_TAB_ID, name: "전체", categoryIds: undefined }] };
+const EMPTY: Board = { items: [], categories: [], tabs: [ALL_TAB] };
 
 /** How often other devices' changes are picked up while the window is open. */
 const REFRESH_MS = 60_000;

@@ -5,7 +5,7 @@
 import * as v from "valibot";
 import { UNCATEGORIZED_ID, addNamedCategory } from "../domain/categories";
 import type { Category, Item } from "../domain/item";
-import { ALL_TAB_ID, type CalendarTab } from "../domain/tabs";
+import { ALL_TAB, ALL_TAB_ID, type CalendarTab } from "../domain/tabs";
 import type { Entities, EntityRecord } from "./merge";
 import { DELETED, type EntityKind, type Json } from "./schema";
 import type { FieldWrite } from "./store";
@@ -35,8 +35,6 @@ function withDone(record: EntityRecord): EntityRecord {
 
   return { id: record.id, fields: { ...fields, done: doneOf(record.fields) } };
 }
-
-const ALL_TAB: CalendarTab = { id: ALL_TAB_ID, name: "전체", categoryIds: undefined };
 
 const IsoDateSchema = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/));
 

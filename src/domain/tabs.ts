@@ -21,6 +21,8 @@ export const TAB_NAME_MAX = 12;
 /** The default tab: always first, shows everything, cannot be renamed or deleted. */
 export const ALL_TAB_ID = "all";
 
+export const ALL_TAB: CalendarTab = { id: ALL_TAB_ID, name: "전체", categoryIds: undefined };
+
 /** "탭 N" with the smallest free N, counting 전체 as 1. */
 export function nextTabName(tabs: CalendarTab[]): string {
   const names = new Set(tabs.map((t) => t.name));

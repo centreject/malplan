@@ -1,32 +1,10 @@
 import { partsOf, weekdayOf, type IsoDate } from "../domain/date";
-import { WEEKDAY_NAMES, recurrenceLabel, shortDate } from "../domain/format";
+import { WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { ItemTime } from "../domain/item";
-import { endsNextDay, formatClock } from "../domain/schedule";
-import type { ParseResult, Slot } from "../parse/parseKorean";
+import { formatClock } from "../domain/schedule";
+import type { ParseResult } from "../parse/parseKorean";
 
-export { WEEKDAY_NAMES, recurrenceLabel, shortDate } from "../domain/format";
-
-export const SLOT_NAMES: Record<Slot, string> = {
-  morning: "아침",
-  lunch: "점심",
-  dinner: "저녁",
-  night: "밤",
-};
-
-export function timeLabel(time: ItemTime): string {
-  switch (time.kind) {
-    case "undecided":
-      return "미정";
-    case "anytime":
-      return "아무때나";
-    case "slot":
-      return SLOT_NAMES[time.slot];
-    case "exact":
-      if (time.end === undefined) return formatClock(time.start);
-
-      return `${formatClock(time.start)}–${endsNextDay(time) ? "다음 날 " : ""}${formatClock(time.end)}`;
-  }
-}
+export { SLOT_NAMES, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 
 /** Start clock for exact times only; untimed and slot items show nothing in tight cells. */
 export function startLabel(time: ItemTime): string {
@@ -83,12 +61,8 @@ export function parseSummary(result: ParseResult): string {
     parts.push(recurrenceLabel(date.rule));
   }
 
-  if (result.time?.kind === "exact") {
-    parts.push(result.time.end === undefined
-      ? formatClock(result.time.start)
-      : `${formatClock(result.time.start)}–${formatClock(result.time.end)}`);
-  } else if (result.time?.kind === "slot") {
-    parts.push(SLOT_NAMES[result.time.slot]);
+  if (result.time !== undefined) {
+    parts.push(timeLabel(result.time));
   }
 
   if (result.rest !== "") {
