@@ -12,7 +12,6 @@ import {
   shortcutStatus,
   type AppSettings,
 } from "./appSettings";
-import { errorText } from "../errorText";
 
 /** Settings section "시작 · 창": autostart, tray, close button, global shortcut. */
 export function WindowSettings() {
@@ -55,7 +54,7 @@ export function WindowSettings() {
     try {
       await (on ? enable() : disable());
     } catch (error) {
-      setAutostartError(`자동 실행을 바꾸지 못했습니다: ${errorText(error)}`);
+      setAutostartError(`자동 실행을 바꾸지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
 
     // The checkbox shows what Windows actually has.

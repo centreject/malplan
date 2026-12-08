@@ -54,7 +54,6 @@ import { useNow } from "./ui/useNow";
 import { WeekPane } from "./ui/WeekPane";
 import { WeekPicker } from "./ui/WeekPicker";
 import "./styles.css";
-import { errorText } from "./errorText";
 
 /** First run: default categories. The dev build also gets synthetic items and example tabs. */
 function firstBoard(today: IsoDate) {
@@ -167,7 +166,7 @@ export default function App() {
   useEffect(() => {
     void loadLlmKeys().then(
       (keys) => setLlm((current) => withKeys(current, keys)),
-      (error: unknown) => report(`api keys read failed: ${errorText(error)}`),
+      (error: Error | string) => report(`api keys read failed: ${error instanceof Error ? error.message : error}`),
     );
   }, []);
   const [ai, setAi] = useState<AiState>({ extractions: new Map(), inputs: new Map(), note: undefined });
@@ -817,7 +816,7 @@ export default function App() {
                 settings={llm}
                 onChange={(next) => {
                   setLlm(next);
-                  void saveLlmSettings(next).catch((error: unknown) => report(`api keys save failed: ${errorText(error)}`));
+                  void saveLlmSettings(next).catch((error: Error | string) => report(`api keys save failed: ${error instanceof Error ? error.message : error}`));
                 }}
               />
             ),

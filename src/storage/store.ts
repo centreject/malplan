@@ -1,7 +1,6 @@
 import { compact, loadState } from "./compact";
 import { applyChanges, emptyState, materialize, type Entities, type State } from "./merge";
 import { DELETED, emptySnapshot, parseLog, parseSnapshot, type Change, type EntityKind, type Json, type ParsedSnapshot, type Snapshot } from "./schema";
-import { errorText } from "../errorText";
 
 /** A folder of sync files: local, NAS or Drive appData. */
 export interface Backend {
@@ -275,7 +274,7 @@ async function readLogs(backend: Backend, errors: string[], files = new Map<stri
     } catch (error) {
       if (OWN_LOG_NAME.test(name)) throw error;
 
-      errors.push(`${name}: ${errorText(error)}`);
+      errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
 

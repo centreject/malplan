@@ -7,7 +7,6 @@ import { toIcs } from "../domain/ics";
 import { parseIcs } from "../domain/icsImport";
 import type { Item } from "../domain/item";
 import { backupJson, parseBackup, type Board } from "../storage/board";
-import { errorText } from "../errorText";
 
 type BackupSettingsProps = {
   board: Board;
@@ -60,7 +59,7 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
 
       setMessage(saved ? "저장했습니다." : "");
     } catch (error) {
-      setMessage(`저장하지 못했습니다: ${errorText(error)}`);
+      setMessage(`저장하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 

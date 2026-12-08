@@ -25,7 +25,6 @@ import {
   type ModelListResult,
   type ProviderId,
 } from "../llm/providers";
-import { errorText } from "../errorText";
 
 type AiSettingsProps = { settings: LlmSettings; onChange: (settings: LlmSettings) => void };
 
@@ -94,7 +93,7 @@ function LocalModel() {
                     await deleteModel();
                   } catch (error) {
                     // A file still in use (the server not yet closed) stays; say so instead of nothing happening.
-                    setDeleteError(`모델을 지우지 못했습니다: ${errorText(error)}`);
+                    setDeleteError(`모델을 지우지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
                   }
 
                   setConfirmDelete(false);
