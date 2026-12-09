@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { closesToTray, comboFromKey, parseAppSettings, shortcutLabel } from "./appSettings";
 
-const DEFAULT_COMBO = "CommandOrControl+Alt+Space";
+const DEFAULT_COMBO = "CommandOrControl+Alt+KeyM";
 
 describe("parseAppSettings", () => {
   it("defaults: tray on, close to tray, shortcut on", () => {
@@ -40,6 +40,6 @@ describe("comboFromKey", () => {
   it("is shown the way people write it", () => {
     expect(shortcutLabel("CommandOrControl+Shift+KeyK")).toBe("Ctrl+Shift+K");
     expect(shortcutLabel("Alt+Digit1")).toBe("Alt+1");
-    expect(shortcutLabel(DEFAULT_COMBO)).toBe("Ctrl+Alt+Space");
+    expect(shortcutLabel(DEFAULT_COMBO)).toBe("Ctrl+Alt+M");
   });
 });

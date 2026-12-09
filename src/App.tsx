@@ -48,6 +48,7 @@ import { FirstRunNotice } from "./ui/FirstRunNotice";
 import { UpdateNotice } from "./ui/UpdateNotice";
 import { SettingsDialog, ThemeSettings } from "./ui/SettingsDialog";
 import { WindowSettings } from "./ui/WindowSettings";
+import { shortcutStatus } from "./ui/appSettings";
 import { TodayPane } from "./ui/TodayPane";
 import { TopBar } from "./ui/TopBar";
 import { useNow } from "./ui/useNow";
@@ -144,6 +145,12 @@ export default function App() {
   }, [now.today]);
   /** The settings page shown, or undefined while settings are closed. */
   const [settingsOpen, setSettingsOpen] = useState<string>();
+  /** Why the global shortcut could not be registered at start (another program holds it), shown until acted on. */
+  const [shortcutWarning, setShortcutWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    void shortcutStatus().then(setShortcutWarning);
+  }, []);
   const [allFilter, setAllFilter] = useState<string[]>();
   /** Tab being edited: an id, "new", or undefined when the editor is closed. */
   const [editing, setEditing] = useState<string>();
@@ -658,6 +665,21 @@ export default function App() {
           <span>{persisted.warning}</span>
           <button type="button" className="text-button" onClick={() => setSettingsOpen("storage")}>
             저장 설정
+          </button>
+        </p>
+      )}
+      {persisted.warning === undefined && shortcutWarning !== null && (
+        <p className="save-warning" role="alert">
+          <span>{shortcutWarning}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setShortcutWarning(null);
+              setSettingsOpen("window");
+            }}
+          >
+            단축키 설정
           </button>
         </p>
       )}

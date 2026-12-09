@@ -9,8 +9,8 @@ const AppSettingsSchema = v.object({
   tray: v.optional(v.boolean(), true),
   closeToTray: v.optional(v.boolean(), true),
   shortcut: v.optional(v.boolean(), true),
-  /** Accelerator for the global shortcut, as the plugin parses it ("CommandOrControl+Alt+Space"). */
-  combo: v.optional(v.string(), "CommandOrControl+Alt+Space"),
+  /** Accelerator for the global shortcut, as the plugin parses it. Not Ctrl+Alt+Space: the Claude app holds that one. */
+  combo: v.optional(v.string(), "CommandOrControl+Alt+KeyM"),
 });
 
 export type AppSettings = v.InferOutput<typeof AppSettingsSchema>;
