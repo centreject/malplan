@@ -28,9 +28,13 @@ fn text_error(error: std::io::Error) -> String {
     error.to_string()
 }
 
+/// A development run (`tauri dev`, a debug build) shares the installed app's data folder, and the installed app
+/// syncs its default folder to Google Drive and on to other PCs: what a development run writes must land elsewhere.
+const DEFAULT_DIR: &str = if cfg!(debug_assertions) { "sync-dev" } else { "sync" };
+
 #[tauri::command(async)]
 pub fn sync_default_dir(app: AppHandle) -> Result<String, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("sync");
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(DEFAULT_DIR);
 
     fs::create_dir_all(&dir).map_err(text_error)?;
 
