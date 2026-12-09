@@ -1,6 +1,7 @@
 // Google Drive as a transport: the local sync folder stays the store (the app and the MCP server read it), and this
 // copies its sync files to and from the Drive appDataFolder. Merging is the store's job, as for any synced folder.
 import * as v from "valibot";
+import { parseLog, type Change } from "./schema";
 import { isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, type Backend } from "./store";
 
 /** A file in the Drive appDataFolder. `md5` changes whenever its content does. */
@@ -14,8 +15,8 @@ export interface DriveFiles {
   update(id: string, content: string): Promise<RemoteFile>;
 }
 
-/** What each file held when the two sides last matched: a hash of the local text and Drive's md5. */
-export const SyncedSchema = v.record(v.string(), v.object({ local: v.string(), remote: v.string() }));
+/** What each file held when the two sides last matched: a hash of the local text, Drive's md5 and which Drive file. */
+export const SyncedSchema = v.record(v.string(), v.object({ local: v.string(), remote: v.string(), id: v.optional(v.string()) }));
 
 export type Synced = v.InferOutput<typeof SyncedSchema>;
 
@@ -27,18 +28,49 @@ async function hash(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** The lines of `from` that `into` lacks, each once and ending in a newline. Lines are compared as text, never parsed. */
+function newLines(from: string, into: string): string {
+  const known = new Set(into.split("\n"));
+  let lines = "";
+
+  for (const line of from.split("\n")) {
+    if (line !== "" && !known.has(line)) {
+      known.add(line);
+      lines += `${line}\n`;
+    }
+  }
+
+  return lines;
+}
+
+/** `text` after appending `lines`, as Backend.append does it: on a fresh line. */
+function appended(text: string, lines: string): string {
+  return lines === "" ? text : `${text}${text !== "" && !text.endsWith("\n") ? "\n" : ""}${lines}`;
+}
+
+/** The local log's changes that Drive's copy does not hold (by device and time). */
+function changesDriveLacks(localText: string, remoteText: string): Change[] {
+  const onDrive = new Set(parseLog(remoteText).changes.map((c) => `${c.device}\t${c.ts}`));
+
+  return parseLog(localText).changes.filter((c) => !onDrive.has(`${c.device}\t${c.ts}`));
+}
+
 /**
  * One round: each sync file goes the way it changed since the last round. What this device writes (its own log, the
- * snapshot) goes up when changed here. Another device's log only ever comes down when Drive has a newer one: that
- * device is its only writer, so a local copy never overwrites it (it goes up only when Drive has none yet). The snapshot changed on both sides (a second device connecting, two devices
- * compacting) is merged, not overwritten: what only the other one held may already be pruned from the logs.
- * Drive may hold two files of one name (two first uploads at once); the first
- * listed is used. Nothing is deleted: a log only grows or is pruned in place, and the snapshot is rewritten.
+ * snapshot) goes up when changed here. Any other log changed here is merged line by line with Drive's copy, never
+ * overwritten: it may be this PC's MCP server log (written here, so it must keep going up) or a stale copy of
+ * another device's log (whose missing lines come back from Drive). The snapshot changed on both sides (a second
+ * device connecting, two devices compacting) is merged, not overwritten: what only the other one held may already be
+ * pruned from the logs. Drive may hold two files of one name (two first uploads at once); the first listed is used, and
+ * a device whose last round used the other copy merges into it.
+ * Nothing is deleted: a log only grows or is pruned in place, and the snapshot is rewritten.
  */
 export async function syncWithDrive(local: Backend, drive: DriveFiles, device: string, synced: Synced): Promise<DriveSyncResult> {
   const next: Synced = { ...synced };
   const pushed: string[] = [];
   const pulled: string[] = [];
+  /** Log lines only this folder held, merged into Drive's logs this round: the snapshot merge must not hide them. */
+  const localOnly: Change[] = [];
   const remote = new Map<string, RemoteFile>();
 
   for (const file of await drive.list()) {
@@ -49,45 +81,75 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
   const names = new Set([...(await local.list()).filter(isOwnSyncFile), ...remote.keys()]);
 
+  // Sorted, so every log-*.jsonl comes before snapshot.json and localOnly is complete when the snapshot is merged.
   for (const name of [...names].toSorted()) {
     const text = await local.read(name);
     const localHash = text === undefined ? undefined : await hash(text);
     const file = remote.get(name);
-    const last = synced[name];
+    const recorded = synced[name];
+    // Recorded for another Drive file of this name (two first uploads at once, and the other is listed first): it says
+    // nothing about the one in use, so the file is compared from scratch and merged, not overwritten by either copy.
+    const last = recorded?.id !== undefined && file !== undefined && recorded.id !== file.id ? undefined : recorded;
     const localChanged = localHash !== undefined && localHash !== last?.local;
     const remoteChanged = file !== undefined && file.md5 !== last?.remote;
     const ours = name === logName(device) || name === "snapshot.json";
 
-    if (name === "snapshot.json" && localChanged && remoteChanged && file !== undefined && text !== undefined) {
-      const merged = mergeSnapshots(text, await drive.download(file.id));
+    // Without a watermark (a folder switch, a reconnect), Drive's snapshot is merged even where this folder has none:
+    // its watermarks come from another history and would hide the lines only this folder held.
+    if (name === "snapshot.json" && remoteChanged && file !== undefined && (localChanged || (last === undefined && localOnly.length > 0))) {
+      const merged = mergeSnapshots(text, await drive.download(file.id), localOnly);
 
       await local.write(name, merged);
 
       const sent = await drive.update(file.id, merged);
 
-      next[name] = { local: await hash(merged), remote: sent.md5 };
+      next[name] = { local: await hash(merged), remote: sent.md5, id: sent.id };
       pushed.push(name);
     } else if (name === logName(device) && last === undefined && localChanged && file !== undefined && text !== undefined) {
       // No prior sync watermark (folder switch, reconnect, cleared localStorage): merge with Drive's existing log
       // for this device instead of overwriting uncompacted history with a fresh seed log.
-      const merged = mergeLogTexts(text, await drive.download(file.id));
+      const remoteText = await drive.download(file.id);
+      const merged = mergeLogTexts(text, remoteText);
 
+      localOnly.push(...changesDriveLacks(text, remoteText));
       await local.write(name, merged);
 
       const sent = await drive.update(file.id, merged);
 
-      next[name] = { local: await hash(merged), remote: sent.md5 };
+      next[name] = { local: await hash(merged), remote: sent.md5, id: sent.id };
       pushed.push(name);
+    } else if (!ours && localChanged && file !== undefined && text !== undefined) {
+      // Each side gets only the lines it lacks. The local file is appended to, never rewritten: this PC's MCP server
+      // may append to its log meanwhile, and a rewrite of what was read before the download would drop that line.
+      const remoteText = await drive.download(file.id);
+      const toDrive = newLines(text, remoteText);
+      const toLocal = newLines(remoteText, text);
+      let remoteMd5 = file.md5;
+
+      localOnly.push(...changesDriveLacks(text, remoteText));
+
+      if (toLocal !== "") {
+        await local.append(name, toLocal);
+        pulled.push(name);
+      }
+
+      if (toDrive !== "") {
+        remoteMd5 = (await drive.update(file.id, appended(remoteText, toDrive))).md5;
+        pushed.push(name);
+      }
+
+      // What the file holds unless the MCP server wrote meanwhile; if it did, the next round sees a change and sends it.
+      next[name] = { local: await hash(appended(text, toLocal)), remote: remoteMd5, id: file.id };
     } else if (localChanged && (ours || file === undefined) && text !== undefined && localHash !== undefined) {
       const sent = file === undefined ? await drive.create(name, text) : await drive.update(file.id, text);
 
-      next[name] = { local: localHash, remote: sent.md5 };
+      next[name] = { local: localHash, remote: sent.md5, id: sent.id };
       pushed.push(name);
     } else if (remoteChanged && file !== undefined) {
       const received = await drive.download(file.id);
 
       await local.write(name, received);
-      next[name] = { local: await hash(received), remote: file.md5 };
+      next[name] = { local: await hash(received), remote: file.md5, id: file.id };
       pulled.push(name);
     }
   }

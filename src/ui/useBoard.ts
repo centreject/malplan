@@ -61,6 +61,8 @@ export function useBoard(seed: () => Board) {
   const driveRef = useRef<DriveLink>(undefined);
   /** Pauses automatic Drive rounds once Google permanently rejects the token until the user reconnects. */
   const driveAuthExpired = useRef(false);
+  /** The last disconnect's sign-out; a new sign-in waits for it. */
+  const disconnecting = useRef<Promise<void>>(Promise.resolve());
   /** The last Drive round's failure, or undefined after a round that worked. */
   const [driveNote, setDriveNote] = useState<string>();
   /** Bumped by every edit: what the Drive push waits on. */
@@ -134,6 +136,11 @@ export function useBoard(seed: () => Board) {
 
     // Queued with the writes, so a write never runs while the store is reloading.
     const run = queue.current.then(async () => {
+      // Switched to another folder since: its load reads it, and what waits in the outbox goes there, not here.
+      if (store.current !== target) {
+        return;
+      }
+
       await flush(target);
 
       // Drive first, so the refresh reads what came down. Offline or signed out at Google: the folder still works.
@@ -171,7 +178,10 @@ export function useBoard(seed: () => Board) {
     const settle = run.then(
       () => {
         setLoadFailed(false);
-        apply();
+
+        if (store.current === target) {
+          apply();
+        }
       },
       (error: Error | string) => {
         report(`reload failed: ${errorText(error)}`);
@@ -301,6 +311,9 @@ export function useBoard(seed: () => Board) {
       return;
     }
 
+    // A disconnect still waiting on a round would otherwise revoke and delete the token this sign-in saves.
+    await disconnecting.current;
+
     const made = await connectDrive(GOOGLE_CLIENT, deviceId());
 
     driveAuthExpired.current = false;
@@ -315,8 +328,10 @@ export function useBoard(seed: () => Board) {
     setDrive(undefined);
     setDriveNote(undefined);
     // Let any in-flight round finish before revoking the token and clearing SYNCED_KEY.
-    await queue.current;
-    await disconnectDrive();
+    const done = queue.current.then(() => disconnectDrive());
+
+    disconnecting.current = done.catch(() => undefined);
+    await done;
   }, []);
 
   /**
@@ -325,20 +340,25 @@ export function useBoard(seed: () => Board) {
    */
   const switchFolder = useCallback(
     async (next: string | undefined, mode: FolderMode) => {
-      await queue.current;
+      // In the queue, so no reload's Drive round runs meanwhile: one finishing after forgetDriveSync would save the
+      // old folder's watermarks, and the new folder's first round would then overwrite Drive instead of merging.
+      const run = queue.current.then(async () => {
+        if (mode === "merge") {
+          const from = await openBackend(dir);
+          const to = await openBackend(next);
 
-      if (mode === "merge") {
-        const from = await openBackend(dir);
-        const to = await openBackend(next);
+          await copyInto(from, to);
+        }
 
-        await copyInto(from, to);
-      }
+        saveSyncDir(next);
+        forgetDriveSync();
+        store.current = undefined;
+        backend.current = undefined;
+      });
 
-      saveSyncDir(next);
-      forgetDriveSync();
+      queue.current = run.catch(() => undefined);
+      await run;
       setReady(false);
-      store.current = undefined;
-      backend.current = undefined;
       setDir(next);
     },
     [dir],

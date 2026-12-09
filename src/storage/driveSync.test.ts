@@ -82,6 +82,32 @@ function device(id: string, drive: FakeDrive) {
   };
 }
 
+/** Drive's snapshot, from device a's folder Y, has folded a's lines up to ts ~1000; folder X holds a's lines at ~500. */
+async function anotherHistory(compactX: boolean) {
+  const drive = new FakeDrive();
+  const a = device("a", drive);
+
+  await a.store.load();
+  await a.store.set("item", "y1", "title", "Y 일정");
+  await a.store.compact();
+  await a.sync();
+
+  const x = new MemoryBackend();
+  let clock = 500;
+  const inX = new SyncStore(x, "a", () => (clock += 1));
+
+  await inX.load();
+
+  if (compactX) {
+    await inX.set("item", "x0", "title", "X 압축된 일정");
+    await inX.compact();
+  }
+
+  await inX.set("item", "x1", "title", "X 일정");
+
+  return { drive, x };
+}
+
 describe("syncWithDrive", () => {
   test("an edit on one device reaches the other through Drive", async () => {
     const drive = new FakeDrive();
@@ -128,7 +154,7 @@ describe("syncWithDrive", () => {
     }
   });
 
-  test("another device's log changed on both sides comes down; this device's own log goes up", async () => {
+  test("another device's log changed on both sides is merged line by line; this device's own log goes up", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
 
@@ -136,18 +162,20 @@ describe("syncWithDrive", () => {
     await a.folder.write("log-b.jsonl", "old\n");
     await a.sync();
     await a.folder.write("log-a.jsonl", "mine, edited here\n");
-    await a.folder.write("log-b.jsonl", "edited here by mistake\n");
+    await a.folder.write("log-b.jsonl", "old\nonly here\n");
     await drive.update(drive.files.find((f) => f.name === "log-a.jsonl")?.id ?? "", "mine, changed on Drive\n");
-    await drive.update(drive.files.find((f) => f.name === "log-b.jsonl")?.id ?? "", "b's new lines\n");
+    await drive.update(drive.files.find((f) => f.name === "log-b.jsonl")?.id ?? "", "old\nb's new lines\n");
 
     const result = await a.sync();
 
-    expect(result).toMatchObject({ pushed: ["log-a.jsonl"], pulled: ["log-b.jsonl"] });
+    expect(result).toMatchObject({ pushed: ["log-a.jsonl", "log-b.jsonl"], pulled: ["log-b.jsonl"] });
     expect(drive.content("log-a.jsonl")).toBe("mine, edited here\n");
-    expect(await a.folder.read("log-b.jsonl")).toBe("b's new lines\n");
+    expect(drive.content("log-b.jsonl")).toBe("old\nb's new lines\nonly here\n");
+    expect(await a.folder.read("log-b.jsonl")).toBe("old\nonly here\nb's new lines\n");
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
   });
 
-  test("another device's log changed only here never overwrites Drive's", async () => {
+  test("another device's log emptied here never overwrites Drive's: Drive's lines come back", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
 
@@ -155,8 +183,71 @@ describe("syncWithDrive", () => {
     await a.sync();
     await a.folder.write("log-b.jsonl", "");
 
-    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: ["log-b.jsonl"] });
     expect(drive.content("log-b.jsonl")).toBe("b's lines\n");
+    expect(await a.folder.read("log-b.jsonl")).toBe("b's lines\n");
+  });
+
+  test("this PC's MCP log keeps reaching the other device after its first upload", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+    // The MCP server on PC a writes its own log into a's folder; the app on a is device "a".
+    const mcp = new SyncStore(a.folder, "mcp-pc-a", () => 50_000);
+
+    await mcp.load();
+    await mcp.set("item", "m1", "title", "MCP 일정 1");
+    await a.sync();
+    await mcp.set("item", "m2", "title", "MCP 일정 2");
+
+    expect((await a.sync()).pushed).toEqual(["log-mcp-pc-a.jsonl"]);
+
+    await b.sync();
+    await b.store.load();
+    expect([title(b.store, "m1"), title(b.store, "m2")]).toEqual(["MCP 일정 1", "MCP 일정 2"]);
+  });
+
+  test("this PC's MCP log is only appended to, never rewritten: a line the MCP server appends meanwhile stays", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.folder.write("log-mcp-pc-a.jsonl", "l1\nl2\n");
+    await a.sync();
+    // The MCP server pruned l1; while the round downloads Drive's copy, it appends m3.
+    await a.folder.write("log-mcp-pc-a.jsonl", "l2\n");
+
+    const download = drive.download.bind(drive);
+
+    drive.download = async (id) => {
+      const text = await download(id);
+
+      await a.folder.append("log-mcp-pc-a.jsonl", "m3\n");
+
+      return text;
+    };
+
+    await a.sync();
+    expect(await a.folder.read("log-mcp-pc-a.jsonl")).toContain("m3");
+  });
+
+  test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const mcp = new SyncStore(a.folder, "mcp-pc-a", () => 50_000);
+
+    await mcp.load();
+    await mcp.set("item", "m1", "title", "MCP 일정 1");
+    await a.sync();
+    await mcp.set("item", "m2", "title", "MCP 일정 2");
+
+    // Disconnect and sign in again (forgetDriveSync): the round starts with no watermark.
+    await syncWithDrive(a.folder, drive, "a", {});
+
+    const reopened = new SyncStore(a.folder, "a", () => 90_000);
+
+    await reopened.load();
+    expect(title(reopened, "m2")).toBe("MCP 일정 2");
+    expect(drive.content("log-mcp-pc-a.jsonl")).toContain("MCP 일정 2");
   });
 
   test("only the app's own sync files travel: no cloud copies, no other files", async () => {
@@ -196,6 +287,58 @@ describe("syncWithDrive", () => {
     for (const d of [a, b]) {
       await d.store.load();
       expect([title(d.store, "i1"), title(d.store, "i2")]).toEqual(["치과", "회의"]);
+    }
+  });
+
+  test("two devices uploading their first snapshot at once: the one whose copy is not used merges into the other", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    for (const [d, id, name] of [[a, "i1", "치과"], [b, "i2", "회의"]] as const) {
+      await d.store.load();
+      await d.store.set("item", id, "title", name);
+      await d.store.compact();
+    }
+
+    // Both listed Drive before either upload: b created its snapshot, and a's, created first, is listed first.
+    await b.sync();
+    drive.files.unshift({ id: "fa", name: "snapshot.json", md5: "md5-a", content: (await a.folder.read("snapshot.json")) ?? "" });
+
+    // Only the snapshots count: the logs could already be pruned.
+    for (const d of [a, b]) {
+      for (const name of await d.folder.list()) {
+        if (name.startsWith("log-")) await d.folder.write(name, "");
+      }
+    }
+
+    for (const file of drive.files.filter((f) => f.name.startsWith("log-"))) {
+      await drive.update(file.id, "");
+    }
+
+    await b.sync();
+    await a.sync();
+
+    for (const d of [a, b]) {
+      await d.store.load();
+      expect([title(d.store, "i1"), title(d.store, "i2")]).toEqual(["치과", "회의"]);
+    }
+  });
+
+  describe("switching to a folder that holds another history of this device", () => {
+    for (const compactX of [false, true]) {
+      test(`its lines are not hidden by Drive's higher watermark (${compactX ? "with" : "without"} a snapshot there)`, async () => {
+        const { drive, x } = await anotherHistory(compactX);
+
+        // forgetDriveSync: the first round in the new folder has no watermark.
+        await syncWithDrive(x, drive, "a", {});
+
+        const reopened = new SyncStore(x, "a", () => 9_000);
+
+        await reopened.load();
+        expect([title(reopened, "y1"), title(reopened, "x1")]).toEqual(["Y 일정", "X 일정"]);
+        expect(snapshotEntries(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot)).toContain('item:x1:title="X 일정"');
+      });
     }
   });
 
@@ -314,8 +457,8 @@ describe("syncWithDrive", () => {
       ],
     });
 
-    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter)).snapshot;
-    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly)).snapshot;
+    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter, [])).snapshot;
+    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly, [])).snapshot;
 
     expect(ab.seen).toEqual({ a: 5000, b: 6000 });
     expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));
