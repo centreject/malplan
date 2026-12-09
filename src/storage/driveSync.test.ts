@@ -168,10 +168,10 @@ describe("syncWithDrive", () => {
 
     const result = await a.sync();
 
-    expect(result).toMatchObject({ pushed: ["log-a.jsonl", "log-b.jsonl"], pulled: [] });
+    expect(result).toMatchObject({ pushed: ["log-a.jsonl", "log-b.jsonl"], pulled: ["log-b.jsonl"] });
     expect(drive.content("log-a.jsonl")).toBe("mine, edited here\n");
     expect(drive.content("log-b.jsonl")).toBe("old\nb's new lines\nonly here\n");
-    expect(await a.folder.read("log-b.jsonl")).toBe("old\nb's new lines\nonly here\n");
+    expect(await a.folder.read("log-b.jsonl")).toBe("old\nonly here\nb's new lines\n");
     expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
   });
 
@@ -205,6 +205,29 @@ describe("syncWithDrive", () => {
     await b.sync();
     await b.store.load();
     expect([title(b.store, "m1"), title(b.store, "m2")]).toEqual(["MCP 일정 1", "MCP 일정 2"]);
+  });
+
+  test("this PC's MCP log is only appended to, never rewritten: a line the MCP server appends meanwhile stays", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.folder.write("log-mcp-pc-a.jsonl", "l1\nl2\n");
+    await a.sync();
+    // The MCP server pruned l1; while the round downloads Drive's copy, it appends m3.
+    await a.folder.write("log-mcp-pc-a.jsonl", "l2\n");
+
+    const download = drive.download.bind(drive);
+
+    drive.download = async (id) => {
+      const text = await download(id);
+
+      await a.folder.append("log-mcp-pc-a.jsonl", "m3\n");
+
+      return text;
+    };
+
+    await a.sync();
+    expect(await a.folder.read("log-mcp-pc-a.jsonl")).toContain("m3");
   });
 
   test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {

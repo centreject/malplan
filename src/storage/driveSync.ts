@@ -28,19 +28,24 @@ async function hash(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Drive's lines, then the local lines Drive lacks: no line of either side is lost, and no line is parsed or dropped. */
-function unionLines(remoteText: string, localText: string): string {
-  const lines = remoteText.split("\n").filter((line) => line !== "");
-  const known = new Set(lines);
+/** The lines of `from` that `into` lacks, each once and ending in a newline. Lines are compared as text, never parsed. */
+function newLines(from: string, into: string): string {
+  const known = new Set(into.split("\n"));
+  let lines = "";
 
-  for (const line of localText.split("\n")) {
+  for (const line of from.split("\n")) {
     if (line !== "" && !known.has(line)) {
       known.add(line);
-      lines.push(line);
+      lines += `${line}\n`;
     }
   }
 
-  return lines.map((line) => `${line}\n`).join("");
+  return lines;
+}
+
+/** `text` after appending `lines`, as Backend.append does it: on a fresh line. */
+function appended(text: string, lines: string): string {
+  return lines === "" ? text : `${text}${text !== "" && !text.endsWith("\n") ? "\n" : ""}${lines}`;
 }
 
 /** The local log's changes that Drive's copy does not hold (by device and time). */
@@ -114,24 +119,27 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       next[name] = { local: await hash(merged), remote: sent.md5, id: sent.id };
       pushed.push(name);
     } else if (!ours && localChanged && file !== undefined && text !== undefined) {
+      // Each side gets only the lines it lacks. The local file is appended to, never rewritten: this PC's MCP server
+      // may append to its log meanwhile, and a rewrite of what was read before the download would drop that line.
       const remoteText = await drive.download(file.id);
-      const merged = unionLines(remoteText, text);
+      const toDrive = newLines(text, remoteText);
+      const toLocal = newLines(remoteText, text);
       let remoteMd5 = file.md5;
 
       localOnly.push(...changesDriveLacks(text, remoteText));
 
-      if (merged !== text) {
-        await local.write(name, merged);
+      if (toLocal !== "") {
+        await local.append(name, toLocal);
+        pulled.push(name);
       }
 
-      if (merged === remoteText) {
-        pulled.push(name);
-      } else {
-        remoteMd5 = (await drive.update(file.id, merged)).md5;
+      if (toDrive !== "") {
+        remoteMd5 = (await drive.update(file.id, appended(remoteText, toDrive))).md5;
         pushed.push(name);
       }
 
-      next[name] = { local: await hash(merged), remote: remoteMd5, id: file.id };
+      // What the file holds unless the MCP server wrote meanwhile; if it did, the next round sees a change and sends it.
+      next[name] = { local: await hash(appended(text, toLocal)), remote: remoteMd5, id: file.id };
     } else if (localChanged && (ours || file === undefined) && text !== undefined && localHash !== undefined) {
       const sent = file === undefined ? await drive.create(name, text) : await drive.update(file.id, text);
 
