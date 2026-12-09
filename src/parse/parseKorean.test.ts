@@ -417,6 +417,21 @@ describe("written dates, holidays and ranges", () => {
   });
 });
 
+describe("slash date ranges", () => {
+  test.each([
+    ["12/30~1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["12/30-1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["12/30 ~ 1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["10/28~30 휴가", "2026-10-28", "2026-10-30"],
+  ])("%s is one range, with nothing left in the title", (text, start, end) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: span(start, end), rest: "휴가", flags: [] });
+  });
+
+  test("a range that starts next year is flagged, as a single 1/2 is: it may be a fraction", () => {
+    expect(parseKorean("1/2~3/4 컵", today)).toMatchObject({ date: span("2027-01-02", "2027-03-04"), flags: ["checkDate"] });
+  });
+});
+
 describe("more gold-phrase gaps", () => {
   test.each([
     ["10월 9일 전까지 신청", "2026-10-09"],

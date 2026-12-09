@@ -496,7 +496,13 @@ function takeWritten(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDat
     return { kind: "single", date: makeDate(fullYear(short[1] ?? "", today), Number(short[2]), Number(short[3])) };
   }
 
-  const slash = scanner.take(new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?![\\d/])${WORD_END}`), (m) => validMonthDay(m[1], m[2]));
+  // 12/30~1/2, 12/30-1/2, 10/28~30: as for 10월 28일~30일, a bare end day is the first such day after the start.
+  const range = scanner.take(
+    new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})\\s*[~-]\\s*(?:(\\d{1,2})/)?(\\d{1,2})(?![\\d/])${WORD_END}`),
+    (m) => validMonthDay(m[1], m[2]) && validMonthDay(m[3] ?? m[1], m[4]),
+  );
+
+  const slash = range ?? scanner.take(new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?![\\d/])${WORD_END}`), (m) => validMonthDay(m[1], m[2]));
 
   if (slash === undefined) {
     return undefined;
@@ -509,7 +515,13 @@ function takeWritten(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDat
     flags.push("checkDate");
   }
 
-  return { kind: "single", date: resolved.date };
+  if (range === undefined) {
+    return { kind: "single", date: resolved.date };
+  }
+
+  const end = range[3] === undefined ? upcomingDay(Number(range[4]), resolved.date) : upcoming(Number(range[3]), Number(range[4]), resolved.date).date;
+
+  return { kind: "range", start: resolved.date, end };
 }
 
 function validYearMonthDay(yearText: string | undefined, monthText: string | undefined, dayText: string | undefined): boolean {
