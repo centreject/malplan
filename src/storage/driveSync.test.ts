@@ -128,7 +128,7 @@ describe("syncWithDrive", () => {
     }
   });
 
-  test("another device's log changed on both sides comes down; this device's own log goes up", async () => {
+  test("another device's log changed on both sides is merged line by line; this device's own log goes up", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
 
@@ -136,18 +136,20 @@ describe("syncWithDrive", () => {
     await a.folder.write("log-b.jsonl", "old\n");
     await a.sync();
     await a.folder.write("log-a.jsonl", "mine, edited here\n");
-    await a.folder.write("log-b.jsonl", "edited here by mistake\n");
+    await a.folder.write("log-b.jsonl", "old\nonly here\n");
     await drive.update(drive.files.find((f) => f.name === "log-a.jsonl")?.id ?? "", "mine, changed on Drive\n");
-    await drive.update(drive.files.find((f) => f.name === "log-b.jsonl")?.id ?? "", "b's new lines\n");
+    await drive.update(drive.files.find((f) => f.name === "log-b.jsonl")?.id ?? "", "old\nb's new lines\n");
 
     const result = await a.sync();
 
-    expect(result).toMatchObject({ pushed: ["log-a.jsonl"], pulled: ["log-b.jsonl"] });
+    expect(result).toMatchObject({ pushed: ["log-a.jsonl", "log-b.jsonl"], pulled: [] });
     expect(drive.content("log-a.jsonl")).toBe("mine, edited here\n");
-    expect(await a.folder.read("log-b.jsonl")).toBe("b's new lines\n");
+    expect(drive.content("log-b.jsonl")).toBe("old\nb's new lines\nonly here\n");
+    expect(await a.folder.read("log-b.jsonl")).toBe("old\nb's new lines\nonly here\n");
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
   });
 
-  test("another device's log changed only here never overwrites Drive's", async () => {
+  test("another device's log emptied here never overwrites Drive's: Drive's lines come back", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
 
@@ -155,8 +157,48 @@ describe("syncWithDrive", () => {
     await a.sync();
     await a.folder.write("log-b.jsonl", "");
 
-    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: ["log-b.jsonl"] });
     expect(drive.content("log-b.jsonl")).toBe("b's lines\n");
+    expect(await a.folder.read("log-b.jsonl")).toBe("b's lines\n");
+  });
+
+  test("this PC's MCP log keeps reaching the other device after its first upload", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+    // The MCP server on PC a writes its own log into a's folder; the app on a is device "a".
+    const mcp = new SyncStore(a.folder, "mcp-pc-a", () => 50_000);
+
+    await mcp.load();
+    await mcp.set("item", "m1", "title", "MCP 일정 1");
+    await a.sync();
+    await mcp.set("item", "m2", "title", "MCP 일정 2");
+
+    expect((await a.sync()).pushed).toEqual(["log-mcp-pc-a.jsonl"]);
+
+    await b.sync();
+    await b.store.load();
+    expect([title(b.store, "m1"), title(b.store, "m2")]).toEqual(["MCP 일정 1", "MCP 일정 2"]);
+  });
+
+  test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const mcp = new SyncStore(a.folder, "mcp-pc-a", () => 50_000);
+
+    await mcp.load();
+    await mcp.set("item", "m1", "title", "MCP 일정 1");
+    await a.sync();
+    await mcp.set("item", "m2", "title", "MCP 일정 2");
+
+    // Disconnect and sign in again (forgetDriveSync): the round starts with no watermark.
+    await syncWithDrive(a.folder, drive, "a", {});
+
+    const reopened = new SyncStore(a.folder, "a", () => 90_000);
+
+    await reopened.load();
+    expect(title(reopened, "m2")).toBe("MCP 일정 2");
+    expect(drive.content("log-mcp-pc-a.jsonl")).toContain("MCP 일정 2");
   });
 
   test("only the app's own sync files travel: no cloud copies, no other files", async () => {

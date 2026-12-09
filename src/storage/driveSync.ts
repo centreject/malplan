@@ -27,13 +27,29 @@ async function hash(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Drive's lines, then the local lines Drive lacks: no line of either side is lost, and no line is parsed or dropped. */
+function unionLines(remoteText: string, localText: string): string {
+  const lines = remoteText.split("\n").filter((line) => line !== "");
+  const known = new Set(lines);
+
+  for (const line of localText.split("\n")) {
+    if (line !== "" && !known.has(line)) {
+      known.add(line);
+      lines.push(line);
+    }
+  }
+
+  return lines.map((line) => `${line}\n`).join("");
+}
+
 /**
  * One round: each sync file goes the way it changed since the last round. What this device writes (its own log, the
- * snapshot) goes up when changed here. Another device's log only ever comes down when Drive has a newer one: that
- * device is its only writer, so a local copy never overwrites it (it goes up only when Drive has none yet). The snapshot changed on both sides (a second device connecting, two devices
- * compacting) is merged, not overwritten: what only the other one held may already be pruned from the logs.
- * Drive may hold two files of one name (two first uploads at once); the first
- * listed is used. Nothing is deleted: a log only grows or is pruned in place, and the snapshot is rewritten.
+ * snapshot) goes up when changed here. Any other log changed here is merged line by line with Drive's copy, never
+ * overwritten: it may be this PC's MCP server log (written here, so it must keep going up) or a stale copy of
+ * another device's log (whose missing lines come back from Drive). The snapshot changed on both sides (a second
+ * device connecting, two devices compacting) is merged, not overwritten: what only the other one held may already be
+ * pruned from the logs. Drive may hold two files of one name (two first uploads at once); the first listed is used.
+ * Nothing is deleted: a log only grows or is pruned in place, and the snapshot is rewritten.
  */
 export async function syncWithDrive(local: Backend, drive: DriveFiles, device: string, synced: Synced): Promise<DriveSyncResult> {
   const next: Synced = { ...synced };
@@ -78,6 +94,23 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
       next[name] = { local: await hash(merged), remote: sent.md5 };
       pushed.push(name);
+    } else if (!ours && localChanged && file !== undefined && text !== undefined) {
+      const remoteText = await drive.download(file.id);
+      const merged = unionLines(remoteText, text);
+      let remoteMd5 = file.md5;
+
+      if (merged !== text) {
+        await local.write(name, merged);
+      }
+
+      if (merged === remoteText) {
+        pulled.push(name);
+      } else {
+        remoteMd5 = (await drive.update(file.id, merged)).md5;
+        pushed.push(name);
+      }
+
+      next[name] = { local: await hash(merged), remote: remoteMd5 };
     } else if (localChanged && (ours || file === undefined) && text !== undefined && localHash !== undefined) {
       const sent = file === undefined ? await drive.create(name, text) : await drive.update(file.id, text);
 
