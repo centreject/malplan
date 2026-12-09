@@ -82,6 +82,32 @@ function device(id: string, drive: FakeDrive) {
   };
 }
 
+/** Drive's snapshot, from device a's folder Y, has folded a's lines up to ts ~1000; folder X holds a's lines at ~500. */
+async function anotherHistory(compactX: boolean) {
+  const drive = new FakeDrive();
+  const a = device("a", drive);
+
+  await a.store.load();
+  await a.store.set("item", "y1", "title", "Y 일정");
+  await a.store.compact();
+  await a.sync();
+
+  const x = new MemoryBackend();
+  let clock = 500;
+  const inX = new SyncStore(x, "a", () => (clock += 1));
+
+  await inX.load();
+
+  if (compactX) {
+    await inX.set("item", "x0", "title", "X 압축된 일정");
+    await inX.compact();
+  }
+
+  await inX.set("item", "x1", "title", "X 일정");
+
+  return { drive, x };
+}
+
 describe("syncWithDrive", () => {
   test("an edit on one device reaches the other through Drive", async () => {
     const drive = new FakeDrive();
@@ -276,6 +302,23 @@ describe("syncWithDrive", () => {
     }
   });
 
+  describe("switching to a folder that holds another history of this device", () => {
+    for (const compactX of [false, true]) {
+      test(`its lines are not hidden by Drive's higher watermark (${compactX ? "with" : "without"} a snapshot there)`, async () => {
+        const { drive, x } = await anotherHistory(compactX);
+
+        // forgetDriveSync: the first round in the new folder has no watermark.
+        await syncWithDrive(x, drive, "a", {});
+
+        const reopened = new SyncStore(x, "a", () => 9_000);
+
+        await reopened.load();
+        expect([title(reopened, "y1"), title(reopened, "x1")]).toEqual(["Y 일정", "X 일정"]);
+        expect(snapshotEntries(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot)).toContain('item:x1:title="X 일정"');
+      });
+    }
+  });
+
   test("a file Drive holds twice: the first listed is used", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
@@ -391,8 +434,8 @@ describe("syncWithDrive", () => {
       ],
     });
 
-    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter)).snapshot;
-    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly)).snapshot;
+    const ab = parseSnapshot(mergeSnapshots(customOnly, withStarter, [])).snapshot;
+    const ba = parseSnapshot(mergeSnapshots(withStarter, customOnly, [])).snapshot;
 
     expect(ab.seen).toEqual({ a: 5000, b: 6000 });
     expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));

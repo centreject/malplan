@@ -1,6 +1,7 @@
 // Google Drive as a transport: the local sync folder stays the store (the app and the MCP server read it), and this
 // copies its sync files to and from the Drive appDataFolder. Merging is the store's job, as for any synced folder.
 import * as v from "valibot";
+import { parseLog, type Change } from "./schema";
 import { isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, type Backend } from "./store";
 
 /** A file in the Drive appDataFolder. `md5` changes whenever its content does. */
@@ -42,6 +43,13 @@ function unionLines(remoteText: string, localText: string): string {
   return lines.map((line) => `${line}\n`).join("");
 }
 
+/** The local log's changes that Drive's copy does not hold (by device and time). */
+function changesDriveLacks(localText: string, remoteText: string): Change[] {
+  const onDrive = new Set(parseLog(remoteText).changes.map((c) => `${c.device}\t${c.ts}`));
+
+  return parseLog(localText).changes.filter((c) => !onDrive.has(`${c.device}\t${c.ts}`));
+}
+
 /**
  * One round: each sync file goes the way it changed since the last round. What this device writes (its own log, the
  * snapshot) goes up when changed here. Any other log changed here is merged line by line with Drive's copy, never
@@ -56,6 +64,8 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
   const next: Synced = { ...synced };
   const pushed: string[] = [];
   const pulled: string[] = [];
+  /** Log lines only this folder held, merged into Drive's logs this round: the snapshot merge must not hide them. */
+  const localOnly: Change[] = [];
   const remote = new Map<string, RemoteFile>();
 
   for (const file of await drive.list()) {
@@ -66,6 +76,7 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
   const names = new Set([...(await local.list()).filter(isOwnSyncFile), ...remote.keys()]);
 
+  // Sorted, so every log-*.jsonl comes before snapshot.json and localOnly is complete when the snapshot is merged.
   for (const name of [...names].toSorted()) {
     const text = await local.read(name);
     const localHash = text === undefined ? undefined : await hash(text);
@@ -78,8 +89,10 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
     const remoteChanged = file !== undefined && file.md5 !== last?.remote;
     const ours = name === logName(device) || name === "snapshot.json";
 
-    if (name === "snapshot.json" && localChanged && remoteChanged && file !== undefined && text !== undefined) {
-      const merged = mergeSnapshots(text, await drive.download(file.id));
+    // Without a watermark (a folder switch, a reconnect), Drive's snapshot is merged even where this folder has none:
+    // its watermarks come from another history and would hide the lines only this folder held.
+    if (name === "snapshot.json" && remoteChanged && file !== undefined && (localChanged || (last === undefined && localOnly.length > 0))) {
+      const merged = mergeSnapshots(text, await drive.download(file.id), localOnly);
 
       await local.write(name, merged);
 
@@ -90,8 +103,10 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
     } else if (name === logName(device) && last === undefined && localChanged && file !== undefined && text !== undefined) {
       // No prior sync watermark (folder switch, reconnect, cleared localStorage): merge with Drive's existing log
       // for this device instead of overwriting uncompacted history with a fresh seed log.
-      const merged = mergeLogTexts(text, await drive.download(file.id));
+      const remoteText = await drive.download(file.id);
+      const merged = mergeLogTexts(text, remoteText);
 
+      localOnly.push(...changesDriveLacks(text, remoteText));
       await local.write(name, merged);
 
       const sent = await drive.update(file.id, merged);
@@ -102,6 +117,8 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       const remoteText = await drive.download(file.id);
       const merged = unionLines(remoteText, text);
       let remoteMd5 = file.md5;
+
+      localOnly.push(...changesDriveLacks(text, remoteText));
 
       if (merged !== text) {
         await local.write(name, merged);

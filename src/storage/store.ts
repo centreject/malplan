@@ -349,9 +349,13 @@ export async function copyInto(from: Backend, to: Backend): Promise<void> {
  * Preserves the higher `seen` watermark per device and the newer `compactedAt`, so entries already folded
  * and tombstone-purged on either side never replay from old logs. Untouched starter categories (ts < DEFAULTS_BEFORE)
  * are kept via LWW so real edits and tombstones still beat them without dropping categories only one snapshot holds.
+ *
+ * `localOnly` are log lines here that the other side never had (a folder switched to holds another history of a
+ * device). Those the local snapshot has not folded are folded now: the other side's higher watermark would hide them.
+ * No local snapshot (a folder never compacted) counts as an empty one.
  */
-export function mergeSnapshots(localText: string, remoteText: string): string {
-  const local = checked(parseSnapshot(localText));
+export function mergeSnapshots(localText: string | undefined, remoteText: string, localOnly: readonly Change[]): string {
+  const local = localText === undefined ? emptySnapshot() : checked(parseSnapshot(localText));
   const remote = checked(parseSnapshot(remoteText));
   const seen = new Map<string, number>(Object.entries(local.seen));
 
@@ -359,7 +363,7 @@ export function mergeSnapshots(localText: string, remoteText: string): string {
     seen.set(device, Math.max(seen.get(device) ?? -Infinity, ts));
   }
 
-  const folded = applyChanges(applyChanges(emptyState, local.entities), remote.entities);
+  const folded = applyChanges(loadState(local, localOnly), remote.entities);
 
   const merged: Snapshot = {
     version: 1,
