@@ -241,6 +241,41 @@ describe("syncWithDrive", () => {
     }
   });
 
+  test("two devices uploading their first snapshot at once: the one whose copy is not used merges into the other", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    for (const [d, id, name] of [[a, "i1", "치과"], [b, "i2", "회의"]] as const) {
+      await d.store.load();
+      await d.store.set("item", id, "title", name);
+      await d.store.compact();
+    }
+
+    // Both listed Drive before either upload: b created its snapshot, and a's, created first, is listed first.
+    await b.sync();
+    drive.files.unshift({ id: "fa", name: "snapshot.json", md5: "md5-a", content: (await a.folder.read("snapshot.json")) ?? "" });
+
+    // Only the snapshots count: the logs could already be pruned.
+    for (const d of [a, b]) {
+      for (const name of await d.folder.list()) {
+        if (name.startsWith("log-")) await d.folder.write(name, "");
+      }
+    }
+
+    for (const file of drive.files.filter((f) => f.name.startsWith("log-"))) {
+      await drive.update(file.id, "");
+    }
+
+    await b.sync();
+    await a.sync();
+
+    for (const d of [a, b]) {
+      await d.store.load();
+      expect([title(d.store, "i1"), title(d.store, "i2")]).toEqual(["치과", "회의"]);
+    }
+  });
+
   test("a file Drive holds twice: the first listed is used", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
