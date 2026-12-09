@@ -158,7 +158,9 @@ export function cardFromParse(parse: ParseResult, today: IsoDate, categories: Ca
     title,
     kind,
     categoryId: guessCategory(parse.rest, categories),
-    when: parse.date ?? (task ? { kind: "none" } : { kind: "single", date: today }),
+    // A time with no date ("오후 5시까지 보고서 제출") is today's, for a task as for an event: an undated task keeps no
+    // time, and the parser has already cut it out of the title, so it would be lost.
+    when: parse.date ?? (task && parse.time === undefined ? { kind: "none" } : { kind: "single", date: today }),
     time: parse.time ?? (task ? { kind: "anytime" } : { kind: "undecided" }),
     done: [],
   };
