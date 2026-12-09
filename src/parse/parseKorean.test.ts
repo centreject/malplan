@@ -186,6 +186,14 @@ describe("times", () => {
   test("time-of-day slot", () => {
     expect(parseKorean("오늘 점심 약속", today).time).toEqual({ kind: "slot", slot: "lunch" });
     expect(parseKorean("밤에 빨래", today).time).toEqual({ kind: "slot", slot: "night" });
+    expect(parseKorean("오늘밤 회의", today)).toMatchObject({ time: { kind: "slot", slot: "night" }, rest: "회의" });
+  });
+
+  test.each(["밤샘 공부하기", "알밤 줍기", "밤하늘 사진 찍기"])("밤 inside another word is no time, and the title keeps it: %s", (text) => {
+    const result = parseKorean(text, today);
+
+    expect(result.time).toBeUndefined();
+    expect(result.rest).toBe(text);
   });
 
   test("no time at all", () => {

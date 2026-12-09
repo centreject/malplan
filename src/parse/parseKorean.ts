@@ -1180,7 +1180,8 @@ function takeTime(scanner: Scanner, flags: Flag[]): ParsedTime | undefined {
     return { kind: "slot", slot: gluedSlot };
   }
 
-  const slotWord = scanner.take(/아침|점심|저녁|밤/);
+  // A word of its own, or with a particle ("밤에"): 밤 inside "밤샘", "알밤", "밤하늘" is no time and is not cut.
+  const slotWord = scanner.take(new RegExp(`(?<![가-힣])(?:아침|점심|저녁|밤)${WORD_END}`));
   const slot = SLOT_BY_WORD.get(slotWord?.[0] ?? "");
 
   return slot === undefined ? undefined : { kind: "slot", slot };
