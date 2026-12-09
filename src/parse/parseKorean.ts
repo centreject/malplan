@@ -26,9 +26,10 @@ export type ParsedTime =
 export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidnight";
 
 /** Date-like words still in the text after parsing: "그날", "마지막 영업일", "다섯째 주", "2월 30일". */
-// Also a second day word ("내일 회의 모레 발표") or week word left over.
+// Also a second day word ("내일 회의 모레 발표") or week word left over, and parts of a month or year too vague to be
+// one day: "다음 달 초", "월초", "중순", "연말" ("연말정산" and "이번 달 초대장" are other words).
 const UNREAD_DATE =
-  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])/;
+  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))/;
 
 /** A repeat word the recurrence rules could not read ("매달 말일", "매주 주말"): better no date than a one-off one. */
 const UNREAD_REPEAT = /(?<![가-힣])매(?:주|달|월|년)(?![가-힣])|(?:일|주|달|월|년)\s*마다/;
@@ -804,11 +805,13 @@ function takeYearPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined 
 /**
  * Parts of a month: 다음달 15일, 이번 달 말일, 다음 달 첫날, 다음 달 셋째 토요일 (nth weekday),
  * 다음달 첫째주 금요일 (calendar row), 2월 말일, and bare 말일 / 둘째주 금요일 for this month.
+ * 말 right after 달 or 월 is the last day too, flagged: 이달 말, 다음 달 말, 12월 말, 월말 are the end of the month, not
+ * one set day as 말일 is. Elsewhere ("말 타기", "주말") 말 is no date.
  */
-function takeMonthPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
+function takeMonthPart(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   const pattern = new RegExp(
     `(?:${MONTH_PREFIX}|(올해|금년|내년|명년|내후년|작년|재작년)\\s*(\\d{1,2})월|(?<![\\d가-힣]|[년해]\\s*)(\\d{1,2})월)?\\s*(?:의\\s*)?` +
-      `(?:(\\d{1,2})일|(말일|마지막\\s*날)|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
+      `(?:(\\d{1,2})일|(말일|마지막\\s*날|(?<![가-힣])월\\s*말${WORD_END}|(?<=[달월]\\s*)말${WORD_END})|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
   );
 
   let resolved: IsoDate | undefined;
@@ -832,7 +835,15 @@ function takeMonthPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined
     return resolved !== undefined;
   });
 
-  return match === undefined || resolved === undefined ? undefined : { kind: "single", date: resolved };
+  if (match === undefined || resolved === undefined) {
+    return undefined;
+  }
+
+  if (match[6]?.endsWith("말") === true) {
+    flags.push("checkDate");
+  }
+
+  return { kind: "single", date: resolved };
 }
 
 type MonthPartSpec = Partial<Record<"day" | "last" | "first" | "nth" | "row" | "weekday", string | undefined>>;

@@ -517,6 +517,34 @@ describe("date words left unread are flagged", () => {
   test.each(["내일 3시 회의", "주간 보고서 작성", "생일 선물 사기", "금요일까지 과제"])("%s", (text) => {
     expect(parseKorean(text, today).flags).not.toContain("checkDate");
   });
+
+  test.each(["다음 달 초 출장", "월초 회의", "이달 초에 정산", "연말 모임", "연초 계획 세우기", "중순쯤 출장"])("%s: a part of a month or year too vague to be one day", (text) => {
+    expect(parseKorean(text, today)).toMatchObject({ flags: ["checkDate"] });
+  });
+
+  test.each(["연말정산 서류 제출", "이번 달 초대장 발송"])("%s: the same letters in another word", (text) => {
+    expect(parseKorean(text, today).flags).not.toContain("checkDate");
+  });
+});
+
+describe("month ends written with 말", () => {
+  test.each([
+    ["이달 말 마감", "2026-10-31", "마감"],
+    ["이번 달 말까지 제출", "2026-10-31", "제출"],
+    ["다음 달 말 마감", "2026-11-30", "마감"],
+    ["월말 정산", "2026-10-31", "정산"],
+    ["12월 말 출장", "2026-12-31", "출장"],
+  ])("%s is that month's last day, flagged: 말 is the end of the month, 말일 its last day", (text, date, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: single(date), rest, flags: ["checkDate"] });
+  });
+
+  test("말일 itself is exact and not flagged", () => {
+    expect(parseKorean("다음 달 말일 정산", today)).toMatchObject({ date: single("2026-11-30"), flags: [] });
+  });
+
+  test.each(["말 타기 체험", "다음 달 말씀드릴 안건"])("%s: 말 with no month before it, or in another word, is not a date", (text) => {
+    expect(parseKorean(text, today).date).toBeUndefined();
+  });
 });
 
 // Found by a review of ~420 everyday inputs against the expanded parser.
