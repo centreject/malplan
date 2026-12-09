@@ -363,6 +363,15 @@ describe("clock words", () => {
     expect(clockOf("자정")).toBe("0:00");
   });
 
+  test.each(["밤 12시 회의", "자정 마감", "24시 마감"])("%s with no date is tonight's midnight: tomorrow at 0:00, not today's that has passed", (text) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: single("2026-10-06"), time: { kind: "exact", start: { hour: 0, minute: 0 } }, flags: ["nextDayMidnight"] });
+  });
+
+  test("0시 and 오전 12시 with no date stay at the start of today", () => {
+    expect(parseKorean("0시 회의", today).date).toBeUndefined();
+    expect(parseKorean("오전 12시 회의", today).date).toBeUndefined();
+  });
+
   test("한시적 is not one o'clock", () => {
     expect(parseKorean("한시적으로 운영", today).time).toBeUndefined();
   });

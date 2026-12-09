@@ -19,8 +19,11 @@ export type ParsedTime =
   | { kind: "exact"; start: ClockTime; end?: ClockTime }
   | { kind: "slot"; slot: Slot };
 
-/** Guesses the confirm screen should mark as "추정"; checkDate = date words left that the rules could not read. */
-export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate";
+/**
+ * Guesses the confirm screen should mark as "추정"; checkDate = date words left that the rules could not read,
+ * nextDayMidnight = 자정 / 밤 12시 with no date, read as tonight's: tomorrow at 0:00.
+ */
+export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidnight";
 
 /** Date-like words still in the text after parsing: "그날", "마지막 영업일", "다섯째 주", "2월 30일". */
 // Also a second day word ("내일 회의 모레 발표") or week word left over.
@@ -127,6 +130,10 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
 
     if (date?.kind === "single") {
       date = { kind: "single", date: addDays(date.date, days) };
+    } else if (date === undefined && days === 1) {
+      // With no date it is tonight's midnight, as for "오늘 밤 12시": today's 0:00 has already passed.
+      date = { kind: "single", date: addDays(today, 1) };
+      flags.push("nextDayMidnight");
     }
   }
 
