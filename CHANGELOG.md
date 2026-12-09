@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.30 (2026-12-09)
+
+- The global shortcut now defaults to Ctrl+Alt+M: Ctrl+Alt+Space is the Claude app's, and whichever started first took it. A saved shortcut is kept, so change it under 시작 · 창 if it is still Ctrl+Alt+Space. If the shortcut cannot be registered at start, the main screen says so, with a button to the setting (before, only the settings page did).
+- Google Drive sync: an MCP log the MCP server pruned stays pruned; before, every round added the pruned lines back, so it never shrank and Drive's copy kept growing.
+- A failed Drive round says why: Google refused it (HTTP 403), Google was briefly unavailable (429, 5xx), the snapshot is damaged, or the network.
+- A development build (`tauri dev`) keeps its own default folder, `sync-dev`, so test items never reach the installed app's folder, Drive or other PCs.
+
 ## 0.2.29 (2026-12-09)
 
 - Google Drive sync: schedules the MCP server adds keep reaching other PCs after their first upload, and are no longer lost by disconnecting and connecting again. Two PCs connecting for the first time at the same moment merge their data instead of one overwriting the other. After a folder switch or a reconnect, entries only that folder held are no longer hidden by Drive's older data (and pruned a week later). A sync round running during a folder switch no longer makes the next round overwrite Drive. Signing in again right after disconnecting no longer revokes the new sign-in.
