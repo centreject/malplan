@@ -709,6 +709,10 @@ function dateBadge(card: Card): ReactNode {
     return <Guess text="날짜 확인" />;
   }
 
+  if (card.flags.includes("nextDayMidnight")) {
+    return <Guess text="다음 날로 해석함" />;
+  }
+
   return card.flags.includes("rolledToNextYear") ? <Guess text="내년으로 해석함" /> : undefined;
 }
 

@@ -93,9 +93,11 @@ export function applyEditCommand(
   }
 
   const parsed = parseKorean(rest, today);
+  // "자정으로" names no day: midnight ends the item's own day, not today.
+  const parsedDate = parsed.flags.includes("nextDayMidnight") ? addDays(from, 1) : parsed.date?.kind === "single" ? parsed.date.date : undefined;
 
-  if (shift === null && parsed.date?.kind === "single") {
-    date = parsed.date.date;
+  if (shift === null && parsedDate !== undefined) {
+    date = parsedDate;
     // A range moves whole: "11월 25일로" on 11/20–11/22 is 11/25–11/27, not an end before its start.
     next.endDate = card.endDate === "" ? "" : addDays(card.endDate, dayNumber(date) - dayNumber(from));
   }

@@ -35,6 +35,16 @@ const weekly: Item = { ...item, id: "w", when: { kind: "recurring", rule: { freq
 
 const weeklyCard = cardFromItem(weekly, today);
 
+describe("applyEditCommand midnight", () => {
+  test("자정 with no date ends the item's own day: its next day at 0:00, not tomorrow", () => {
+    expect(edit("자정으로 바꿔")?.card).toMatchObject({ date: "2026-10-08", timeMode: "exact", start: "00:00" });
+  });
+
+  test("a date with it still names the day: 금요일 자정 is the end of Friday", () => {
+    expect(edit("금요일 자정으로")?.card).toMatchObject({ date: "2026-10-10", start: "00:00" });
+  });
+});
+
 describe("applyEditCommand on a repeating item", () => {
   test("a shift moves only the clicked occurrence, saved as 이 일정만", () => {
     const result = applyEditCommand(weeklyCard, "하루 미뤄", today, categories, "2026-10-14");

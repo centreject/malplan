@@ -170,6 +170,18 @@ describe("cardFromParse", () => {
     expect(card.timeMode).toBe("anytime");
   });
 
+  test("a task with a clock time but no date is due today at that time, not an undated task that drops it", () => {
+    const card = cardFromParse(parseKorean("오후 5시까지 보고서 제출", today), today, categories);
+
+    expect(card).toMatchObject({ kind: "task", date: today, timeMode: "exact", start: "17:00", title: "보고서 제출" });
+  });
+
+  test("a time-of-day word with no date also makes a task due today: the parser cut the word from the title", () => {
+    const card = cardFromParse(parseKorean("점심 메뉴 정하기", today), today, categories);
+
+    expect(card).toMatchObject({ kind: "task", date: today, timeMode: "slot", slot: "lunch", title: "메뉴 정하기" });
+  });
+
   test("an event with no date or time lands today with time undecided", () => {
     const card = cardFromParse(parseKorean("동아리 모임", today), today, categories);
 

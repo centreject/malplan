@@ -186,6 +186,14 @@ describe("times", () => {
   test("time-of-day slot", () => {
     expect(parseKorean("오늘 점심 약속", today).time).toEqual({ kind: "slot", slot: "lunch" });
     expect(parseKorean("밤에 빨래", today).time).toEqual({ kind: "slot", slot: "night" });
+    expect(parseKorean("오늘밤 회의", today)).toMatchObject({ time: { kind: "slot", slot: "night" }, rest: "회의" });
+  });
+
+  test.each(["밤샘 공부하기", "알밤 줍기", "밤하늘 사진 찍기"])("밤 inside another word is no time, and the title keeps it: %s", (text) => {
+    const result = parseKorean(text, today);
+
+    expect(result.time).toBeUndefined();
+    expect(result.rest).toBe(text);
   });
 
   test("no time at all", () => {
@@ -363,6 +371,15 @@ describe("clock words", () => {
     expect(clockOf("자정")).toBe("0:00");
   });
 
+  test.each(["밤 12시 회의", "자정 마감", "24시 마감"])("%s with no date is tonight's midnight: tomorrow at 0:00, not today's that has passed", (text) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: single("2026-10-06"), time: { kind: "exact", start: { hour: 0, minute: 0 } }, flags: ["nextDayMidnight"] });
+  });
+
+  test("0시 and 오전 12시 with no date stay at the start of today", () => {
+    expect(parseKorean("0시 회의", today).date).toBeUndefined();
+    expect(parseKorean("오전 12시 회의", today).date).toBeUndefined();
+  });
+
   test("한시적 is not one o'clock", () => {
     expect(parseKorean("한시적으로 운영", today).time).toBeUndefined();
   });
@@ -405,6 +422,21 @@ describe("written dates, holidays and ranges", () => {
     ["추석 연휴", "2027-09-14", "2027-09-16"],
   ])("%s", (text, start, end) => {
     expect(dateOf(text)).toEqual(span(start, end));
+  });
+});
+
+describe("slash date ranges", () => {
+  test.each([
+    ["12/30~1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["12/30-1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["12/30 ~ 1/2 휴가", "2026-12-30", "2027-01-02"],
+    ["10/28~30 휴가", "2026-10-28", "2026-10-30"],
+  ])("%s is one range, with nothing left in the title", (text, start, end) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: span(start, end), rest: "휴가", flags: [] });
+  });
+
+  test("a range that starts next year is flagged, as a single 1/2 is: it may be a fraction", () => {
+    expect(parseKorean("1/2~3/4 컵", today)).toMatchObject({ date: span("2027-01-02", "2027-03-04"), flags: ["checkDate"] });
   });
 });
 
@@ -492,6 +524,34 @@ describe("date words left unread are flagged", () => {
 
   test.each(["내일 3시 회의", "주간 보고서 작성", "생일 선물 사기", "금요일까지 과제"])("%s", (text) => {
     expect(parseKorean(text, today).flags).not.toContain("checkDate");
+  });
+
+  test.each(["다음 달 초 출장", "월초 회의", "이달 초에 정산", "연말 모임", "연초 계획 세우기", "중순쯤 출장"])("%s: a part of a month or year too vague to be one day", (text) => {
+    expect(parseKorean(text, today)).toMatchObject({ flags: ["checkDate"] });
+  });
+
+  test.each(["연말정산 서류 제출", "이번 달 초대장 발송"])("%s: the same letters in another word", (text) => {
+    expect(parseKorean(text, today).flags).not.toContain("checkDate");
+  });
+});
+
+describe("month ends written with 말", () => {
+  test.each([
+    ["이달 말 마감", "2026-10-31", "마감"],
+    ["이번 달 말까지 제출", "2026-10-31", "제출"],
+    ["다음 달 말 마감", "2026-11-30", "마감"],
+    ["월말 정산", "2026-10-31", "정산"],
+    ["12월 말 출장", "2026-12-31", "출장"],
+  ])("%s is that month's last day, flagged: 말 is the end of the month, 말일 its last day", (text, date, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: single(date), rest, flags: ["checkDate"] });
+  });
+
+  test("말일 itself is exact and not flagged", () => {
+    expect(parseKorean("다음 달 말일 정산", today)).toMatchObject({ date: single("2026-11-30"), flags: [] });
+  });
+
+  test.each(["말 타기 체험", "다음 달 말씀드릴 안건"])("%s: 말 with no month before it, or in another word, is not a date", (text) => {
+    expect(parseKorean(text, today).date).toBeUndefined();
   });
 });
 

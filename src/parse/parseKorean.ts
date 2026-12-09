@@ -19,13 +19,17 @@ export type ParsedTime =
   | { kind: "exact"; start: ClockTime; end?: ClockTime }
   | { kind: "slot"; slot: Slot };
 
-/** Guesses the confirm screen should mark as "추정"; checkDate = date words left that the rules could not read. */
-export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate";
+/**
+ * Guesses the confirm screen should mark as "추정"; checkDate = date words left that the rules could not read,
+ * nextDayMidnight = 자정 / 밤 12시 with no date, read as tonight's: tomorrow at 0:00.
+ */
+export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidnight";
 
 /** Date-like words still in the text after parsing: "그날", "마지막 영업일", "다섯째 주", "2월 30일". */
-// Also a second day word ("내일 회의 모레 발표") or week word left over.
+// Also a second day word ("내일 회의 모레 발표") or week word left over, and parts of a month or year too vague to be
+// one day: "다음 달 초", "월초", "중순", "연말" ("연말정산" and "이번 달 초대장" are other words).
 const UNREAD_DATE =
-  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])/;
+  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))/;
 
 /** A repeat word the recurrence rules could not read ("매달 말일", "매주 주말"): better no date than a one-off one. */
 const UNREAD_REPEAT = /(?<![가-힣])매(?:주|달|월|년)(?![가-힣])|(?:일|주|달|월|년)\s*마다/;
@@ -127,6 +131,10 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
 
     if (date?.kind === "single") {
       date = { kind: "single", date: addDays(date.date, days) };
+    } else if (date === undefined && days === 1) {
+      // With no date it is tonight's midnight, as for "오늘 밤 12시": today's 0:00 has already passed.
+      date = { kind: "single", date: addDays(today, 1) };
+      flags.push("nextDayMidnight");
     }
   }
 
@@ -489,7 +497,13 @@ function takeWritten(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDat
     return { kind: "single", date: makeDate(fullYear(short[1] ?? "", today), Number(short[2]), Number(short[3])) };
   }
 
-  const slash = scanner.take(new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?![\\d/])${WORD_END}`), (m) => validMonthDay(m[1], m[2]));
+  // 12/30~1/2, 12/30-1/2, 10/28~30: as for 10월 28일~30일, a bare end day is the first such day after the start.
+  const range = scanner.take(
+    new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})\\s*[~-]\\s*(?:(\\d{1,2})/)?(\\d{1,2})(?![\\d/])${WORD_END}`),
+    (m) => validMonthDay(m[1], m[2]) && validMonthDay(m[3] ?? m[1], m[4]),
+  );
+
+  const slash = range ?? scanner.take(new RegExp(`(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?![\\d/])${WORD_END}`), (m) => validMonthDay(m[1], m[2]));
 
   if (slash === undefined) {
     return undefined;
@@ -502,7 +516,13 @@ function takeWritten(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDat
     flags.push("checkDate");
   }
 
-  return { kind: "single", date: resolved.date };
+  if (range === undefined) {
+    return { kind: "single", date: resolved.date };
+  }
+
+  const end = range[3] === undefined ? upcomingDay(Number(range[4]), resolved.date) : upcoming(Number(range[3]), Number(range[4]), resolved.date).date;
+
+  return { kind: "range", start: resolved.date, end };
 }
 
 function validYearMonthDay(yearText: string | undefined, monthText: string | undefined, dayText: string | undefined): boolean {
@@ -785,11 +805,13 @@ function takeYearPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined 
 /**
  * Parts of a month: 다음달 15일, 이번 달 말일, 다음 달 첫날, 다음 달 셋째 토요일 (nth weekday),
  * 다음달 첫째주 금요일 (calendar row), 2월 말일, and bare 말일 / 둘째주 금요일 for this month.
+ * 말 right after 달 or 월 is the last day too, flagged: 이달 말, 다음 달 말, 12월 말, 월말 are the end of the month, not
+ * one set day as 말일 is. Elsewhere ("말 타기", "주말") 말 is no date.
  */
-function takeMonthPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
+function takeMonthPart(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   const pattern = new RegExp(
     `(?:${MONTH_PREFIX}|(올해|금년|내년|명년|내후년|작년|재작년)\\s*(\\d{1,2})월|(?<![\\d가-힣]|[년해]\\s*)(\\d{1,2})월)?\\s*(?:의\\s*)?` +
-      `(?:(\\d{1,2})일|(말일|마지막\\s*날)|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
+      `(?:(\\d{1,2})일|(말일|마지막\\s*날|(?<![가-힣])월\\s*말${WORD_END}|(?<=[달월]\\s*)말${WORD_END})|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
   );
 
   let resolved: IsoDate | undefined;
@@ -813,7 +835,15 @@ function takeMonthPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined
     return resolved !== undefined;
   });
 
-  return match === undefined || resolved === undefined ? undefined : { kind: "single", date: resolved };
+  if (match === undefined || resolved === undefined) {
+    return undefined;
+  }
+
+  if (match[6]?.endsWith("말") === true) {
+    flags.push("checkDate");
+  }
+
+  return { kind: "single", date: resolved };
 }
 
 type MonthPartSpec = Partial<Record<"day" | "last" | "first" | "nth" | "row" | "weekday", string | undefined>>;
@@ -1150,7 +1180,8 @@ function takeTime(scanner: Scanner, flags: Flag[]): ParsedTime | undefined {
     return { kind: "slot", slot: gluedSlot };
   }
 
-  const slotWord = scanner.take(/아침|점심|저녁|밤/);
+  // A word of its own, or with a particle ("밤에"): 밤 inside "밤샘", "알밤", "밤하늘" is no time and is not cut.
+  const slotWord = scanner.take(new RegExp(`(?<![가-힣])(?:아침|점심|저녁|밤)${WORD_END}`));
   const slot = SLOT_BY_WORD.get(slotWord?.[0] ?? "");
 
   return slot === undefined ? undefined : { kind: "slot", slot };
