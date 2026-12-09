@@ -11,6 +11,7 @@ import {
   guessKind,
   itemFromCard,
   lunarSeed,
+  repeatSeed,
   splitInput,
   splitTitle,
   type Card,
@@ -404,6 +405,8 @@ describe("음력 yearly repeat on the card", () => {
   test("turning a date into a 음력 repeat starts from its lunar month and day; the next solar day is shown", () => {
     expect(lunarSeed("2026-09-25")).toEqual({ yearMonth: 8, monthDay: 15 });
     expect(lunarSeed("2060-01-01")).toEqual({ yearMonth: 1, monthDay: 1 });
+    expect(lunarSeed("")).toEqual({ yearMonth: 1, monthDay: 1 });
+    expect(repeatSeed("")).toEqual({ weekdays: [1], monthDay: 1, nth: 1, nthWeekday: 1, yearMonth: 1 });
     expect(nextLunarDate(8, 15, "2026-09-26")).toBe("2027-09-15");
   });
 });

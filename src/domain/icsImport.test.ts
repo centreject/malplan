@@ -165,18 +165,55 @@ describe("review fixes (2026-11-19)", () => {
 });
 
 describe("음력 yearly repeat in .ics", () => {
-  test("other calendars get its dates; malplan's own import gets the rule back", () => {
+  test("other calendars get its dates; malplan's own import gets the rule and skips back", () => {
     const birthday = item("mom", { when: { kind: "recurring", rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-01-01", except: ["2027-09-15"] } } });
     const exported = toIcs([birthday], "20261207T000000Z");
+    const rdate = exported.replace(/\r\n /g, "").split("\r\n").find((line) => line.startsWith("RDATE")) ?? "";
 
     expect(exported).toContain("DTSTART;VALUE=DATE:20260925");
-    expect(exported).toContain("RDATE;VALUE=DATE:20281003,");
-    expect(exported).not.toContain("20270915");
+    expect(rdate).toContain("RDATE;VALUE=DATE:20281003,");
+    expect(rdate).not.toContain("20270915");
+    expect(exported).toContain("EXDATE;VALUE=DATE:20270915");
     expect(exported).not.toContain("RRULE");
-    expect(exported).toContain("X-MALPLAN-LUNAR:8-15");
+    expect(exported).toContain("X-MALPLAN-LUNAR:8-15\r\n");
 
     const back = parseIcs(exported, "Asia/Seoul", "c");
 
-    expect(back.items[0]?.when).toEqual({ kind: "recurring", rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-09-25" } });
+    expect(back.warnings).toEqual([]);
+    expect(back.items[0]?.when).toEqual({
+      kind: "recurring",
+      rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-09-25", except: ["2027-09-15"] },
+    });
+  });
+
+  test("interval, until, and skipping the first occurrence of a multi-year lunar repeat survive round-trip", () => {
+    const biennial = item("ceremony", {
+      when: {
+        kind: "recurring",
+        rule: { freq: "lunarYearly", month: 8, day: 15, interval: 2, start: "2026-01-01", until: "2032-12-31", except: ["2026-09-25"] },
+      },
+    });
+
+    const exported = toIcs([biennial], "20261207T000000Z");
+
+    // 2026-09-25 is skipped, so the first actual occurrence is 2028-10-03 (more than 400 days after start).
+    expect(exported).toContain("DTSTART;VALUE=DATE:20281003");
+    expect(exported).toContain("RDATE;VALUE=DATE:20300912,20320919");
+    expect(exported).toContain("X-MALPLAN-LUNAR:8-15;INTERVAL=2;UNTIL=2032-12-31");
+
+    const back = parseIcs(exported, "Asia/Seoul", "c");
+
+    expect(back.warnings).toEqual([]);
+    expect(back.items[0]?.when).toEqual({
+      kind: "recurring",
+      rule: { freq: "lunarYearly", month: 8, day: 15, interval: 2, start: "2028-10-03", until: "2032-12-31", except: ["2026-09-25"] },
+    });
+  });
+
+  test("an unreadable X-MALPLAN-LUNAR warns and keeps only the first day", () => {
+    const bad = parseIcs(calendar("DTSTART;VALUE=DATE:20260925", "X-MALPLAN-LUNAR:8-15;UNTIL=2026-02-30"), "Asia/Seoul", "c");
+
+    expect(bad.warnings).toHaveLength(1);
+    expect(bad.items[0]?.when).toEqual({ kind: "single", date: "2026-09-25" });
   });
 });

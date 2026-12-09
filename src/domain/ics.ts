@@ -3,7 +3,8 @@ import { addDays, type IsoDate } from "./date";
 import type { Item } from "./item";
 import { expand, type Recurrence } from "./recurrence";
 import { LUNAR_YEAR_RANGE } from "./holidays";
-import { isDone, SLOT_START } from "./schedule";
+import { lookaheadDays } from "./lists";
+import { firstOccurrence as firstInSchedule, isDone, SLOT_START } from "./schedule";
 import type { ClockTime } from "../parse/parseKorean";
 
 const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -65,7 +66,7 @@ function component(item: Item, stamp: string): string[] {
   }
 
   if (when.kind === "recurring" && when.rule.freq === "lunarYearly") {
-    meta.push(`X-MALPLAN-LUNAR:${when.rule.month}-${when.rule.day}`);
+    meta.push(lunarMeta(when.rule));
   }
 
   return ["BEGIN:VEVENT", ...common, ...meta, ...timing, ...recurrence, "END:VEVENT"];
@@ -88,16 +89,48 @@ function endStamp(item: Item, date: IsoDate, start: ClockTime): string {
   return stampOf(addDays(date, Math.floor(to / (24 * 60))), { hour: Math.floor(to / 60) % 24, minute: to % 60 });
 }
 
+function lunarMeta(rule: Recurrence & { freq: "lunarYearly" }): string {
+  const parts = [`${rule.month}-${rule.day}`];
+
+  if (rule.interval !== undefined && rule.interval > 1) {
+    parts.push(`INTERVAL=${rule.interval}`);
+  }
+
+  if (rule.until !== undefined) {
+    parts.push(`UNTIL=${rule.until}`);
+  }
+
+  return `X-MALPLAN-LUNAR:${parts.join(";")}`;
+}
+
+function exdateLine(except: readonly IsoDate[] | undefined, clock: ClockTime | undefined): string | undefined {
+  if (except === undefined || except.length === 0) {
+    return undefined;
+  }
+
+  return clock === undefined
+    ? `EXDATE;VALUE=DATE:${except.map(compact).join(",")}`
+    : `EXDATE:${except.map((d) => stampOf(d, clock)).join(",")}`;
+}
+
 function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string[] {
-  // RFC 5545 has no lunar rule: every date to the end of the lunar table goes as RDATE (skipped ones already left out).
+  const exdate = exdateLine(rule.except, clock);
+
+  // RFC 5545 has no lunar rule: every date to the end of the lunar table goes as RDATE (skipped ones already left out),
+  // and EXDATE carries skipped dates back into malplan's own import.
   if (rule.freq === "lunarYearly") {
     const dates = expand(rule, { from: rule.start, to: rule.until ?? LUNAR_TABLE_END }).slice(1);
+    const lines: string[] = [];
 
-    if (dates.length === 0) {
-      return [];
+    if (dates.length > 0) {
+      lines.push(clock === undefined ? `RDATE;VALUE=DATE:${dates.map(compact).join(",")}` : `RDATE:${dates.map((d) => stampOf(d, clock)).join(",")}`);
     }
 
-    return [clock === undefined ? `RDATE;VALUE=DATE:${dates.map(compact).join(",")}` : `RDATE:${dates.map((d) => stampOf(d, clock)).join(",")}`];
+    if (exdate !== undefined) {
+      lines.push(exdate);
+    }
+
+    return lines;
   }
 
   const parts = [`FREQ=${rule.freq === "daily" ? "DAILY" : rule.freq === "weekly" ? "WEEKLY" : rule.freq === "monthly" ? "MONTHLY" : "YEARLY"}`];
@@ -122,12 +155,8 @@ function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string
 
   const lines = [`RRULE:${parts.join(";")}`];
 
-  if (rule.except !== undefined && rule.except.length > 0) {
-    lines.push(
-      clock === undefined
-        ? `EXDATE;VALUE=DATE:${rule.except.map(compact).join(",")}`
-        : `EXDATE:${rule.except.map((d) => stampOf(d, clock)).join(",")}`,
-    );
+  if (exdate !== undefined) {
+    lines.push(exdate);
   }
 
   return lines;
@@ -135,7 +164,11 @@ function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string
 
 /** DTSTART must be an actual occurrence. */
 function firstOccurrence(rule: Recurrence): IsoDate {
-  return expand(rule, { from: rule.start, to: addDays(rule.start, 400) })[0] ?? rule.start;
+  if (rule.freq === "lunarYearly") {
+    return expand(rule, { from: rule.start, to: rule.until ?? LUNAR_TABLE_END })[0] ?? rule.start;
+  }
+
+  return firstInSchedule(rule, rule.start, lookaheadDays(rule)) ?? rule.start;
 }
 
 const compact = (date: IsoDate) => date.replaceAll("-", "");
