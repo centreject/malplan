@@ -134,6 +134,11 @@ export function useBoard(seed: () => Board) {
 
     // Queued with the writes, so a write never runs while the store is reloading.
     const run = queue.current.then(async () => {
+      // Switched to another folder since: its load reads it, and what waits in the outbox goes there, not here.
+      if (store.current !== target) {
+        return;
+      }
+
       await flush(target);
 
       // Drive first, so the refresh reads what came down. Offline or signed out at Google: the folder still works.
@@ -171,7 +176,10 @@ export function useBoard(seed: () => Board) {
     const settle = run.then(
       () => {
         setLoadFailed(false);
-        apply();
+
+        if (store.current === target) {
+          apply();
+        }
       },
       (error: Error | string) => {
         report(`reload failed: ${errorText(error)}`);
@@ -325,20 +333,25 @@ export function useBoard(seed: () => Board) {
    */
   const switchFolder = useCallback(
     async (next: string | undefined, mode: FolderMode) => {
-      await queue.current;
+      // In the queue, so no reload's Drive round runs meanwhile: one finishing after forgetDriveSync would save the
+      // old folder's watermarks, and the new folder's first round would then overwrite Drive instead of merging.
+      const run = queue.current.then(async () => {
+        if (mode === "merge") {
+          const from = await openBackend(dir);
+          const to = await openBackend(next);
 
-      if (mode === "merge") {
-        const from = await openBackend(dir);
-        const to = await openBackend(next);
+          await copyInto(from, to);
+        }
 
-        await copyInto(from, to);
-      }
+        saveSyncDir(next);
+        forgetDriveSync();
+        store.current = undefined;
+        backend.current = undefined;
+      });
 
-      saveSyncDir(next);
-      forgetDriveSync();
+      queue.current = run.catch(() => undefined);
+      await run;
       setReady(false);
-      store.current = undefined;
-      backend.current = undefined;
       setDir(next);
     },
     [dir],
