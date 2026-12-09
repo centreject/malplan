@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { expand } from "./recurrence";
+import { expand, nextLunarDate } from "./recurrence";
 
 describe("weekly", () => {
   test("spec example: every Wednesday until 12/28, entered on 2026-10-05", () => {
@@ -152,5 +152,11 @@ describe("음력 yearly repeat", () => {
 
   test("past the lunar table (2050) there are no dates rather than wrong ones", () => {
     expect(expand(추석, { from: "2051-01-01", to: "2055-12-31" })).toEqual([]);
+  });
+
+  test("nextLunarDate returns undefined instead of throwing when the date input is empty or invalid", () => {
+    expect(nextLunarDate(8, 15, "")).toBeUndefined();
+    expect(nextLunarDate(8, 15, "2026-02-31")).toBeUndefined();
+    expect(nextLunarDate(8, 15, "2051-06-01")).toBeUndefined();
   });
 });

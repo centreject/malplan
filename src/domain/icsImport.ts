@@ -101,12 +101,16 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
   }
 
   // malplan's own 음력 yearly repeat: other calendars only see its dates (RDATE), this brings the rule back.
-  const lunar = /^(\d{1,2})-(\d{1,2})$/.exec(props.find((p) => p.name === "X-MALPLAN-LUNAR")?.value.trim() ?? "");
-  const lunarMonth = Number(lunar?.[1]);
-  const lunarDay = Number(lunar?.[2]);
+  const lunarProp = props.find((p) => p.name === "X-MALPLAN-LUNAR");
 
-  if (lunar !== null && lunarMonth >= 1 && lunarMonth <= 12 && lunarDay >= 1 && lunarDay <= 30) {
-    return { when: { kind: "recurring", rule: { freq: "lunarYearly", month: lunarMonth, day: lunarDay, start: start.date } }, time: timeOf(start, end) };
+  if (lunarProp !== undefined) {
+    const rule = lunarRule(lunarProp.value, start.date, zone, props);
+
+    if (rule !== undefined) {
+      return { when: { kind: "recurring", rule }, time: timeOf(start, end) };
+    }
+
+    warnings.push(`${title}: 음력 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
   }
 
   const rrule = props.find((p) => p.name === "RRULE");
@@ -230,6 +234,63 @@ function afterDuration(start: Moment, duration: string | undefined): Moment | un
   return { date: addDays(start.date, days + Math.floor(total / 1440)), clock: { hour: Math.floor(total / 60) % 24, minute: total % 60 } };
 }
 
+function exdates(props: Property[], zone: string): IsoDate[] {
+  const dates = props
+    .filter((p) => p.name === "EXDATE")
+    .flatMap((p) => p.value.split(",").map((val) => moment(p, zone, val.trim())?.date))
+    .filter((d): d is IsoDate => d !== undefined);
+
+  return [...new Set(dates)].toSorted();
+}
+
+/** malplan's own 음력 yearly repeat: "M-D", optional ";INTERVAL=N" / ";UNTIL=YYYY-MM-DD", and EXDATE for skips. */
+function lunarRule(value: string, start: IsoDate, zone: string, props: Property[]): Recurrence | undefined {
+  const [datePart = "", ...rest] = value.trim().split(";");
+  const match = /^(\d{1,2})-(\d{1,2})$/.exec(datePart.trim());
+  const month = Number(match?.[1]);
+  const day = Number(match?.[2]);
+
+  if (match === null || month < 1 || month > 12 || day < 1 || day > 30) {
+    return undefined;
+  }
+
+  const rule: Recurrence = { freq: "lunarYearly", month, day, start };
+
+  for (const entry of rest) {
+    const [rawKey = "", rawVal = ""] = entry.split("=");
+    const key = rawKey.trim().toUpperCase();
+    const val = rawVal.trim();
+
+    if (key === "INTERVAL") {
+      const interval = Number(val);
+
+      if (!Number.isInteger(interval) || interval < 1) {
+        return undefined;
+      }
+
+      if (interval > 1) {
+        rule.interval = interval;
+      }
+    } else if (key === "UNTIL") {
+      if (!isRealDate(val)) {
+        return undefined;
+      }
+
+      rule.until = val;
+    } else if (key !== "") {
+      return undefined;
+    }
+  }
+
+  const except = exdates(props, zone);
+
+  if (except.length > 0) {
+    rule.except = except;
+  }
+
+  return rule;
+}
+
 /** The RRULE subset malplan can hold; anything else is undefined (the caller keeps the first day only). */
 function recurrence(value: string, start: IsoDate, zone: string, props: Property[]): Recurrence | undefined {
   const parts = new Map(value.split(";").map((pair) => {
@@ -262,11 +323,7 @@ function recurrence(value: string, start: IsoDate, zone: string, props: Property
     return undefined;
   }
 
-  const except = props
-    .filter((p) => p.name === "EXDATE")
-    .flatMap((p) => p.value.split(",").map((v) => moment(p, zone, v.trim())?.date))
-    .filter((d): d is IsoDate => d !== undefined);
-
+  const except = exdates(props, zone);
   const untilText = parts.get("UNTIL");
   const count = parts.get("COUNT");
 
@@ -286,7 +343,7 @@ function recurrence(value: string, start: IsoDate, zone: string, props: Property
   }
 
   if (except.length > 0) {
-    result.except = [...new Set(except)].toSorted();
+    result.except = except;
   }
 
   return result;

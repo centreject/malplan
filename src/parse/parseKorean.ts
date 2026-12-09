@@ -2,7 +2,7 @@
 // Title, category, place and notes are left to the LLM; this module only
 // handles what must be computed exactly.
 import { addDays, addMonths, dayNumber, daysInMonth, makeDate, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
-import { lunarToSolar } from "../domain/holidays";
+import { lunarOnYear, lunarToSolar } from "../domain/holidays";
 import { nextLunarDate, type Recurrence } from "../domain/recurrence";
 import { normalizeNumbers } from "./koreanNumbers";
 
@@ -136,7 +136,7 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
     .replace(/\s+/g, " ")
     .trim();
 
-  if (UNREAD_DATE.test(rest)) {
+  if (UNREAD_DATE.test(rest) && !flags.includes("checkDate")) {
     flags.push("checkDate");
   }
 
@@ -286,12 +286,16 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   return rule;
 }
 
-type DateRule = (scanner: Scanner, today: IsoDate, flags: Flag[]) => ParsedDate | undefined;
+type DateRule = (scanner: Scanner, today: IsoDate, flags: Flag[]) => ParsedDate | null | undefined;
 
 /** First rule that matches wins, so longer phrases come before the words inside them. */
 function takeDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   for (const rule of DATE_RULES) {
     const date = rule(scanner, today, flags);
+
+    if (date === null) {
+      return undefined;
+    }
 
     if (date === undefined) {
       continue;
@@ -686,21 +690,48 @@ function validLunarMonthDay(month: string | undefined, day: string | undefined):
   return Number(month) >= 1 && Number(month) <= 12 && Number(day) >= 1 && Number(day) <= 30;
 }
 
-/** 음력 3월 5일 (not a repeat): the next time that lunar date comes round, today included. */
-function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
-  const match = scanner.take(/음력\s*(\d{1,2})월\s*(\d{1,2})일/, (m) => validLunarMonthDay(m[1], m[2]));
+const LUNAR_DATE = new RegExp(
+  `(?:(?<!\\d)(\\d{4}|\\d{2})년\\s*|${YEAR_WORD}\\s*)?음력\\s*(?:(?<!\\d)(\\d{4}|\\d{2})년\\s*|${YEAR_WORD}\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일`,
+);
 
-  if (match === undefined) {
+/**
+ * 음력 3월 5일, 내년 음력 3월 5일, 음력 2027년 3월 5일: without a year, the next time that lunar date comes round.
+ * An impossible lunar date ("음력 3월 31일") or one outside the 2020-2050 table returns `null` without cutting the text
+ * so solar rules never misread it.
+ */
+function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | null | undefined {
+  const match = LUNAR_DATE.exec(scanner.rest);
+
+  if (match === null) {
     return undefined;
   }
 
-  const date = nextLunarDate(Number(match[1]), Number(match[2]), today);
+  const explicitYear = match[1] ?? match[3];
+  const relativeYear = match[2] ?? match[4];
+  const monthText = match[5];
+  const dayText = match[6];
+
+  if (!validLunarMonthDay(monthText, dayText)) {
+    flags.push("checkDate");
+
+    return null;
+  }
+
+  const year = explicitYear !== undefined
+    ? fullYear(explicitYear, today)
+    : relativeYear !== undefined
+      ? partsOf(today).year + yearOffset(relativeYear)
+      : undefined;
+
+  const date = year === undefined ? nextLunarDate(Number(monthText), Number(dayText), today) : lunarOnYear(year, Number(monthText), Number(dayText));
 
   if (date === undefined) {
     flags.push("checkDate");
 
-    return undefined;
+    return null;
   }
+
+  scanner.cut(match.index, match[0].length);
 
   return { kind: "single", date };
 }

@@ -788,4 +788,34 @@ describe("음력 (lunar)", () => {
   test("매년 3월 5일 stays a solar repeat", () => {
     expect(on("매년 3월 5일 기념일").date).toMatchObject({ kind: "recurring", rule: { freq: "yearly", month: 3, day: 5 } });
   });
+
+  test("year-qualified lunar dates resolve in that lunar year", () => {
+    expect(parseKorean("내년 음력 3월 5일 엄마 생신", "2026-01-01")).toMatchObject({
+      date: { kind: "single", date: "2027-04-11" },
+      rest: "엄마 생신",
+      flags: [],
+    });
+    expect(on("음력 2027년 3월 5일 엄마 생신")).toMatchObject({
+      date: { kind: "single", date: "2027-04-11" },
+      rest: "엄마 생신",
+      flags: [],
+    });
+    expect(on("2027년 음력 3월 5일 엄마 생신")).toMatchObject({
+      date: { kind: "single", date: "2027-04-11" },
+      rest: "엄마 생신",
+      flags: [],
+    });
+    expect(on("올해 음력 8월 15일 추석")).toMatchObject({
+      date: { kind: "single", date: "2026-09-25" },
+      rest: "추석",
+      flags: [],
+    });
+  });
+
+  test("impossible or out-of-range lunar dates never fall back to solar dates or drop text", () => {
+    expect(on("음력 3월 31일 생일")).toEqual({ flags: ["checkDate"], rest: "음력 3월 31일 생일" });
+    expect(on("음력 13월 1일 생일")).toEqual({ flags: ["checkDate"], rest: "음력 13월 1일 생일" });
+    expect(on("음력 2060년 3월 5일 생일")).toEqual({ flags: ["checkDate"], rest: "음력 2060년 3월 5일 생일" });
+    expect(parseKorean("음력 3월 5일 생일", "2051-06-01")).toEqual({ flags: ["checkDate"], rest: "음력 3월 5일 생일" });
+  });
 });

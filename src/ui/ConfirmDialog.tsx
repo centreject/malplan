@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { categoryClass } from "../domain/categories";
 import { NEW_CATEGORY, cardErrors, lunarSeed, repeatSeed, type Card, type CardErrors, type CardKind, type Draft, type RepeatFreq } from "../domain/card";
 import { nextLunarDate } from "../domain/recurrence";
-import type { IsoDate, Weekday } from "../domain/date";
+import { isRealDate, type IsoDate, type Weekday } from "../domain/date";
 import type { Category, ItemTime } from "../domain/item";
 import { NO_REMINDER } from "../domain/reminders";
 import type { SeriesScope } from "../domain/series";
@@ -307,7 +307,13 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
                 <input
                   type="checkbox"
                   checked={card.repeat}
-                  onChange={(event) => set(event.target.checked ? { repeat: true, ...repeatSeed(card.date) } : { repeat: false, date: occurrence ?? card.date })}
+                  onChange={(event) =>
+                    set(
+                      event.target.checked
+                        ? (isRealDate(card.date) ? { repeat: true, ...repeatSeed(card.date) } : { repeat: true })
+                        : { repeat: false, date: occurrence ?? card.date },
+                    )
+                  }
                 />
                 반복
               </label>
@@ -523,9 +529,15 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
 
               // Month and day mean different calendars: switching between 매년 and 매년 (음력) restarts them from the date.
               if (freq === "lunarYearly" && card.freq !== "lunarYearly") {
-                set({ freq, ...lunarSeed(card.date) });
+                set(isRealDate(card.date) ? { freq, ...lunarSeed(card.date) } : { freq });
               } else if (freq === "yearly" && card.freq === "lunarYearly") {
-                set({ freq, yearMonth: repeatSeed(card.date).yearMonth, monthDay: repeatSeed(card.date).monthDay });
+                if (isRealDate(card.date)) {
+                  const seed = repeatSeed(card.date);
+
+                  set({ freq, yearMonth: seed.yearMonth, monthDay: seed.monthDay });
+                } else {
+                  set({ freq });
+                }
               } else {
                 set({ freq });
               }
@@ -752,6 +764,10 @@ type NumberSelectProps = {
 
 /** Which solar day the next 음력 date is, so the user sees what they picked. */
 function LunarNext({ month, day, from }: { month: number; day: number; from: IsoDate }) {
+  if (!isRealDate(from)) {
+    return null;
+  }
+
   const next = nextLunarDate(month, day, from);
 
   return <span className="cf-hint">{next === undefined ? "2050년 이후는 계산하지 않습니다" : `다음: ${shortDate(next)}`}</span>;

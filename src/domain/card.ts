@@ -1,7 +1,7 @@
 // The confirm/edit screen works on a flat, form-shaped Card; these pure
 // functions convert between it, the parser's result and the stored Item.
 import { parseKorean, type ClockTime, type Flag, type ParseResult, type Slot } from "../parse/parseKorean";
-import { partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
+import { isRealDate, partsOf, weekdayOf, type IsoDate, type Weekday } from "./date";
 import { addNamedCategory } from "./categories";
 import { guessCategory } from "./categoryKinds";
 import type { Category, ChecklistEntry, Item, ItemTime, ItemWhen } from "./item";
@@ -105,6 +105,10 @@ function ownsItem(piece: string, today: IsoDate, nowMinutes: number | undefined)
 
 /** Repeat fields pre-filled from a date, so turning repeat on starts from something sensible. */
 export function repeatSeed(date: IsoDate): Pick<Card, "weekdays" | "monthDay" | "nth" | "nthWeekday" | "yearMonth"> {
+  if (!isRealDate(date)) {
+    return { weekdays: [1], monthDay: 1, nth: 1, nthWeekday: 1, yearMonth: 1 };
+  }
+
   const { month, day } = partsOf(date);
   const nth = Math.ceil(day / 7);
 
@@ -119,6 +123,10 @@ export function repeatSeed(date: IsoDate): Pick<Card, "weekdays" | "monthDay" | 
 
 /** The lunar month/day of a date, for turning a card into a 음력 yearly repeat; the solar one outside the table. */
 export function lunarSeed(date: IsoDate): Pick<Card, "yearMonth" | "monthDay"> {
+  if (!isRealDate(date)) {
+    return { yearMonth: 1, monthDay: 1 };
+  }
+
   const lunar = solarToLunar(date);
 
   if (lunar === undefined) {

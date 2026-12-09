@@ -1,4 +1,4 @@
-import { dayNumber, daysInMonth, fromDayNumber, partsOf, type DateParts, type IsoDate, type Weekday } from "./date";
+import { dayNumber, daysInMonth, fromDayNumber, isRealDate, partsOf, type DateParts, type IsoDate, type Weekday } from "./date";
 import { LUNAR_YEAR_RANGE, lunarOnYear } from "./holidays";
 
 type RuleBase = {
@@ -80,6 +80,10 @@ function lunarDates(rule: Recurrence & { freq: "lunarYearly" }, first: IsoDate, 
 
 /** The first date of a 음력 yearly repeat on or after `from` (a lunar year is at most 385 days), or none past the table. */
 export function nextLunarDate(month: number, day: number, from: IsoDate): IsoDate | undefined {
+  if (!isRealDate(from)) {
+    return undefined;
+  }
+
   return lunarDates({ freq: "lunarYearly", month, day, start: from }, from, fromDayNumber(dayNumber(from) + 400))[0];
 }
 
