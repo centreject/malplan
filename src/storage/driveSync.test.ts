@@ -62,6 +62,9 @@ function snapshotEntries(snapshot: Snapshot): string[] {
   return snapshot.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
 }
 
+/** A log line written by PC a's MCP server. */
+const mcpLine = (ts: number) => `${JSON.stringify({ ts, device: "mcp-pc-a", entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
+
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
   const folder = new MemoryBackend();
@@ -228,6 +231,23 @@ describe("syncWithDrive", () => {
 
     await a.sync();
     expect(await a.folder.read("log-mcp-pc-a.jsonl")).toContain("m3");
+  });
+
+  test("an MCP log the MCP server pruned stays pruned, here and on Drive", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    // Lines 1 and 2 are folded into this folder's snapshot.
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 0, seen: { "mcp-pc-a": 2 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-a.jsonl", mcpLine(1) + mcpLine(2) + mcpLine(3));
+    await a.sync();
+    // The MCP server prunes the folded lines and writes line 4.
+    await a.folder.write("log-mcp-pc-a.jsonl", mcpLine(3) + mcpLine(4));
+
+    expect(await a.sync()).toMatchObject({ pushed: ["log-mcp-pc-a.jsonl"], pulled: [] });
+    expect(await a.folder.read("log-mcp-pc-a.jsonl")).toBe(mcpLine(3) + mcpLine(4));
+    expect(drive.content("log-mcp-pc-a.jsonl")).toBe(mcpLine(3) + mcpLine(4));
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
   });
 
   test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {

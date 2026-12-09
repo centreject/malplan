@@ -1,7 +1,7 @@
 // Google Drive as a transport: the local sync folder stays the store (the app and the MCP server read it), and this
 // copies its sync files to and from the Drive appDataFolder. Merging is the store's job, as for any synced folder.
 import * as v from "valibot";
-import { parseLog, type Change } from "./schema";
+import { parseLog, parseSnapshot, type Change } from "./schema";
 import { isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, type Backend } from "./store";
 
 /** A file in the Drive appDataFolder. `md5` changes whenever its content does. */
@@ -28,19 +28,44 @@ async function hash(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** The lines of `from` that `into` lacks, each once and ending in a newline. Lines are compared as text, never parsed. */
-function newLines(from: string, into: string): string {
+/** The lines of `from` that `into` lacks, each once and ending in a newline, except folded ones. Compared as text. */
+function newLines(from: string, into: string, folded: (line: string) => boolean): string {
   const known = new Set(into.split("\n"));
   let lines = "";
 
   for (const line of from.split("\n")) {
-    if (line !== "" && !known.has(line)) {
+    if (line !== "" && !known.has(line) && !folded(line)) {
       known.add(line);
       lines += `${line}\n`;
     }
   }
 
   return lines;
+}
+
+/**
+ * Whether a log line is already folded into this folder's snapshot: no log needs it any more, so one that lacks it
+ * pruned it on purpose. A missing or unreadable snapshot folds nothing.
+ */
+function foldedBy(snapshotText: string | undefined): (line: string) => boolean {
+  const seen = new Map(Object.entries(snapshotText === undefined ? {} : parseSnapshot(snapshotText).snapshot.seen));
+
+  return (line) => {
+    const [change] = parseLog(line).changes;
+
+    return change !== undefined && change.ts <= (seen.get(change.device) ?? -Infinity);
+  };
+}
+
+/** `remote`'s lines without the folded ones `local` has pruned: Drive's copy of a log only this PC writes. */
+function withoutPruned(remote: string, local: string, folded: (line: string) => boolean): string {
+  const here = new Set(local.split("\n"));
+
+  return remote
+    .split("\n")
+    .filter((line) => line !== "" && (here.has(line) || !folded(line)))
+    .map((line) => `${line}\n`)
+    .join("");
 }
 
 /** `text` after appending `lines`, as Backend.append does it: on a fresh line. */
@@ -71,6 +96,7 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
   const pulled: string[] = [];
   /** Log lines only this folder held, merged into Drive's logs this round: the snapshot merge must not hide them. */
   const localOnly: Change[] = [];
+  const folded = foldedBy(await local.read("snapshot.json"));
   const remote = new Map<string, RemoteFile>();
 
   for (const file of await drive.list()) {
@@ -121,9 +147,13 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
     } else if (!ours && localChanged && file !== undefined && text !== undefined) {
       // Each side gets only the lines it lacks. The local file is appended to, never rewritten: this PC's MCP server
       // may append to its log meanwhile, and a rewrite of what was read before the download would drop that line.
+      // Folded lines go nowhere: one side lacking them pruned them (the MCP server prunes its log as a device does).
       const remoteText = await drive.download(file.id);
-      const toDrive = newLines(text, remoteText);
-      const toLocal = newLines(remoteText, text);
+      const toDrive = newLines(text, remoteText, folded);
+      const toLocal = newLines(remoteText, text, folded);
+      // An MCP log changed here is this PC's (its server writes only here), so Drive's copy follows its prunes.
+      // Another device's log is only added to on Drive: its owner may still need what this folder folded.
+      const driveText = appended(name.startsWith("log-mcp-") ? withoutPruned(remoteText, text, folded) : remoteText, toDrive);
       let remoteMd5 = file.md5;
 
       localOnly.push(...changesDriveLacks(text, remoteText));
@@ -133,8 +163,8 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
         pulled.push(name);
       }
 
-      if (toDrive !== "") {
-        remoteMd5 = (await drive.update(file.id, appended(remoteText, toDrive))).md5;
+      if (driveText !== remoteText) {
+        remoteMd5 = (await drive.update(file.id, driveText)).md5;
         pushed.push(name);
       }
 
