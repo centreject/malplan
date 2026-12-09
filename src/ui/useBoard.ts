@@ -61,6 +61,8 @@ export function useBoard(seed: () => Board) {
   const driveRef = useRef<DriveLink>(undefined);
   /** Pauses automatic Drive rounds once Google permanently rejects the token until the user reconnects. */
   const driveAuthExpired = useRef(false);
+  /** The last disconnect's sign-out; a new sign-in waits for it. */
+  const disconnecting = useRef<Promise<void>>(Promise.resolve());
   /** The last Drive round's failure, or undefined after a round that worked. */
   const [driveNote, setDriveNote] = useState<string>();
   /** Bumped by every edit: what the Drive push waits on. */
@@ -309,6 +311,9 @@ export function useBoard(seed: () => Board) {
       return;
     }
 
+    // A disconnect still waiting on a round would otherwise revoke and delete the token this sign-in saves.
+    await disconnecting.current;
+
     const made = await connectDrive(GOOGLE_CLIENT, deviceId());
 
     driveAuthExpired.current = false;
@@ -323,8 +328,10 @@ export function useBoard(seed: () => Board) {
     setDrive(undefined);
     setDriveNote(undefined);
     // Let any in-flight round finish before revoking the token and clearing SYNCED_KEY.
-    await queue.current;
-    await disconnectDrive();
+    const done = queue.current.then(() => disconnectDrive());
+
+    disconnecting.current = done.catch(() => undefined);
+    await done;
   }, []);
 
   /**
