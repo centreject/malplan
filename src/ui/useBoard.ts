@@ -16,6 +16,9 @@ const EMPTY: Board = { items: [], categories: [], tabs: [ALL_TAB] };
 /** How often other devices' changes are picked up while the window is open. */
 const REFRESH_MS = 60_000;
 
+/** A hidden window (tray) refreshes every this many minutes instead of every minute. */
+const HIDDEN_REFRESH_EVERY = 5;
+
 const PENDING_KEY = "malplan.pendingWrites";
 
 /** After an edit, Drive is brought up to date this much later: a burst of edits goes up in one round. */
@@ -260,12 +263,21 @@ export function useBoard(seed: () => Board) {
       return;
     }
 
-    // A hidden window (tray) skips the minute refresh and catches up when shown again.
+    // A hidden window (tray) refreshes every few minutes, not never: its reminders need what other devices, Drive or
+    // the MCP server added meanwhile. An unchanged folder is not read again, so this costs little. Shown, it catches up.
+    let hiddenMinutes = 0;
+
+    const onMinute = () => {
+      hiddenMinutes = document.hidden ? hiddenMinutes + 1 : 0;
+
+      if (hiddenMinutes % HIDDEN_REFRESH_EVERY === 0) void reload();
+    };
+
     const onShow = () => {
       if (!document.hidden) void reload();
     };
 
-    const timer = window.setInterval(onShow, REFRESH_MS);
+    const timer = window.setInterval(onMinute, REFRESH_MS);
 
     window.addEventListener("focus", onShow);
     document.addEventListener("visibilitychange", onShow);
