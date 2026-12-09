@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.29 (2026-12-09)
+
+- Google Drive sync: schedules the MCP server adds keep reaching other PCs after their first upload, and are no longer lost by disconnecting and connecting again. Two PCs connecting for the first time at the same moment merge their data instead of one overwriting the other. After a folder switch or a reconnect, entries only that folder held are no longer hidden by Drive's older data (and pruned a week later). A sync round running during a folder switch no longer makes the next round overwrite Drive. Signing in again right after disconnecting no longer revokes the new sign-in.
+- Hidden in the tray, the app refreshes every 5 minutes instead of not at all, so reminders fire for items another PC, Drive or the MCP server added meanwhile.
+- A task with a time but no date ("오후 5시까지 보고서 제출", "점심 메뉴 정하기") is due today at that time, instead of an undated task that dropped the time.
+- "밤 12시", "자정" or "24시" with no date is tonight's midnight, tomorrow at 0:00, marked "다음 날로 해석함" on the confirm screen. "자정으로" in 말로 고치기 is the end of that item's day.
+- "12/30~1/2" and "10/28~30" are date ranges.
+- "이달 말", "다음 달 말", "월말" and "12월 말" are that month's last day, marked "날짜 확인"; "월초", "다음 달 초", "중순", "연초" and "연말" are marked "날짜 확인" too.
+- 밤 inside another word stays in the title: "밤샘 공부하기" no longer becomes "샘 공부하기".
+- 음력 yearly repeats: clearing the start date no longer crashes the screen. Exporting to .ics and importing keeps the interval, end date and skipped dates. "내년 음력 3월 5일" and "2027년 음력 3월 5일" read that year's lunar date, and an impossible one ("음력 3월 31일") is marked "날짜 확인" instead of read as a solar date.
+
 ## 0.2.28 (2026-12-08)
 
 - Deleting one occurrence (or "이후 전부") of a repeating item from the right-click menu no longer brings back a title or done mark that changed while the menu was open.
