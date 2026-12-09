@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ALL_TAB } from "../domain/tabs";
 import { deviceId, loadSyncDir, openBackend, saveSyncDir } from "../storage/backends";
 import { connectDrive, disconnectDrive, forgetDriveSync, savedDriveLink, type DriveLink } from "../storage/driveLink";
+import { driveFailureNote } from "../storage/driveSync";
 import { AuthExpiredError, GOOGLE_CLIENT } from "../storage/googleAuth";
 import { boardChanges, boardFromEntities, boardWrites, reuseUnchanged, type Board } from "../storage/board";
 import * as v from "valibot";
@@ -164,7 +165,7 @@ export function useBoard(seed: () => Board) {
               driveAuthExpired.current = true;
               setDriveNote("Google 연결이 만료되었거나 해제되었습니다. 연결 해제 후 다시 로그인하세요. 이 PC에는 그대로 저장됩니다.");
             } else {
-              setDriveNote("Google Drive와 맞추지 못했습니다. 인터넷 연결을 확인하세요. 이 PC에는 그대로 저장됩니다.");
+              setDriveNote(driveFailureNote(error instanceof Error ? error : String(error)));
             }
           }
         }

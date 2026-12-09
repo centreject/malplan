@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
+import { driveFailureNote, syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
 import { parseSnapshot, type Snapshot } from "./schema";
 import { copyInto, MemoryBackend, mergeSnapshots, SyncStore } from "./store";
 
@@ -484,5 +484,16 @@ describe("syncWithDrive", () => {
     expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));
     expect(snapshotEntries(ab)).toContain('category:work:name="회사"');
     expect(snapshotEntries(ab)).toContain('category:custom:name="직접"');
+  });
+});
+
+describe("driveFailureNote", () => {
+  test("names Google's refusal, its outage and a damaged snapshot; anything else is the network", () => {
+    expect(driveFailureNote(new Error("Drive HTTP 403"))).toContain("거절했습니다(HTTP 403)");
+    expect(driveFailureNote(new Error("Drive HTTP 429"))).toContain("잠시 응답하지 못했습니다(HTTP 429)");
+    expect(driveFailureNote(new Error("Google token HTTP 503"))).toContain("잠시 응답하지 못했습니다(HTTP 503)");
+    expect(driveFailureNote(new Error("Drive HTTP 404"))).toContain("받지 않았습니다(HTTP 404)");
+    expect(driveFailureNote(new Error("snapshot.json is corrupt; refusing to merge folders"))).toContain("snapshot.json");
+    expect(driveFailureNote("error sending request for url")).toContain("인터넷 연결을 확인하세요");
   });
 });

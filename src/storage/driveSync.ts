@@ -186,3 +186,29 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
   return { synced: next, pushed, pulled };
 }
+
+const KEPT_HERE = "이 PC에는 그대로 저장됩니다.";
+
+/** What the settings screen says after a failed round: Google's answer, a damaged snapshot, or else the network. */
+export function driveFailureNote(error: Error | string): string {
+  const message = error instanceof Error ? error.message : error;
+  const status = Number(/^(?:Drive|Google token) HTTP (\d{3})/.exec(message)?.[1]);
+
+  if (message.includes("snapshot.json is corrupt")) {
+    return `동기화 스냅샷(snapshot.json)이 손상되어 Drive와 합치지 못했습니다. ${KEPT_HERE}`;
+  }
+
+  if (status === 403) {
+    return `Google Drive가 요청을 거절했습니다(HTTP 403). 계속되면 연결 해제 후 다시 로그인하세요. ${KEPT_HERE}`;
+  }
+
+  if (status === 429 || status >= 500) {
+    return `Google 쪽이 잠시 응답하지 못했습니다(HTTP ${status}). 잠시 뒤 다시 맞춥니다. ${KEPT_HERE}`;
+  }
+
+  if (status >= 400) {
+    return `Google Drive가 요청을 받지 않았습니다(HTTP ${status}). ${KEPT_HERE}`;
+  }
+
+  return `Google Drive와 맞추지 못했습니다. 인터넷 연결을 확인하세요. ${KEPT_HERE}`;
+}
