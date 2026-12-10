@@ -47,7 +47,7 @@ export function groupRecurring(items: Item[], today: IsoDate, weekStart: Weekday
       continue;
     }
 
-    const entry = { item, rule: recurrenceLabel(rule), next: nextOccurrence(rule, today) };
+    const entry = { item, rule: recurrenceLabel(rule), next: finished ? undefined : nextOccurrence(rule, today) };
 
     for (const [key, label, order] of groupKeys(rule, weekStart)) {
       add(key, label, order, entry);

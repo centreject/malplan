@@ -110,8 +110,8 @@ function TaskList({ items, categories, today, onEdit, onToggle }: ListPageProps)
 }
 
 function RecurringList({ items, categories, today, weekStart, onEdit, onEndSeries, onDelete, onAddRecurring }: ListPageProps) {
-  const active = groupRecurring(items, today, weekStart);
-  const ended = groupRecurring(items, today, weekStart, true);
+  const active = useMemo(() => groupRecurring(items, today, weekStart), [items, today, weekStart]);
+  const ended = useMemo(() => groupRecurring(items, today, weekStart, true), [items, today, weekStart]);
   const openMenu = useContext(ItemMenu);
   const categoryOf = (item: Item) => categories.find((c) => c.id === item.categoryId);
 

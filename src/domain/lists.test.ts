@@ -60,7 +60,9 @@ describe("groupRecurring", () => {
   });
 
   test("finished series are listed separately", () => {
-    expect(groupRecurring(items, today, 1, true).flatMap((g) => g.entries.map((e) => e.item.id))).toEqual(["old"]);
+    const finished = groupRecurring(items, today, 1, true).flatMap((g) => g.entries);
+
+    expect(finished.map((e) => [e.item.id, e.next])).toEqual([["old", undefined]]);
   });
 
   test("week start decides weekday order", () => {

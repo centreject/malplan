@@ -145,12 +145,26 @@ export default function App() {
   }, [now.today]);
   /** The settings page shown, or undefined while settings are closed. */
   const [settingsOpen, setSettingsOpen] = useState<string>();
-  /** Why the global shortcut could not be registered at start (another program holds it), shown until acted on. */
+  /** Why the global shortcut is not registered (another program holds it), refreshed when settings close. */
   const [shortcutWarning, setShortcutWarning] = useState<string | null>(null);
 
   useEffect(() => {
-    void shortcutStatus().then(setShortcutWarning);
-  }, []);
+    if (settingsOpen !== undefined) {
+      return;
+    }
+
+    let stale = false;
+
+    void shortcutStatus().then((status) => {
+      if (!stale) {
+        setShortcutWarning(status);
+      }
+    });
+
+    return () => {
+      stale = true;
+    };
+  }, [settingsOpen]);
   const [allFilter, setAllFilter] = useState<string[]>();
   /** Tab being edited: an id, "new", or undefined when the editor is closed. */
   const [editing, setEditing] = useState<string>();
@@ -264,9 +278,9 @@ export default function App() {
 
 
   /** Start the local model while the user is still typing, and prime its cache with the instructions about to be sent. */
-  const prestartAi = (system: string, cacheFile?: string) => {
+  const prestartAi = (system: () => string, cacheFile?: string) => {
     if (llm.provider === "local") {
-      localServer?.prestart((connection, canSave) => warmUpLocal(connection, system, cacheFile, canSave));
+      localServer?.prestart((connection, canSave) => warmUpLocal(connection, system(), cacheFile, canSave));
     }
   };
 
@@ -653,7 +667,7 @@ export default function App() {
         today={now.today}
         nowMinutes={now.minutes}
         clearKey={inputClear}
-        onFocus={() => prestartAi(buildPrompt("", categories, loadCorrections(), now.today).system, "extract.bin")}
+        onFocus={() => prestartAi(() => buildPrompt("", categories, loadCorrections(), now.today).system, "extract.bin")}
         onSubmit={openNew}
         onSettings={() => setSettingsOpen("screen")}
         onSearch={() => setSearchOpen(true)}
@@ -671,14 +685,7 @@ export default function App() {
       {persisted.warning === undefined && shortcutWarning !== null && (
         <p className="save-warning" role="alert">
           <span>{shortcutWarning}</span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              setShortcutWarning(null);
-              setSettingsOpen("window");
-            }}
-          >
+          <button type="button" className="text-button" onClick={() => setSettingsOpen("window")}>
             단축키 설정
           </button>
         </p>
@@ -961,7 +968,7 @@ export default function App() {
           date={liveDetail.date}
           categories={categories}
           commandNote={commandNote}
-          onCommandFocus={() => prestartAi(buildEditPrompt(cardFromItem(liveDetail.item, now.today), "", categories).system)}
+          onCommandFocus={() => prestartAi(() => buildEditPrompt(cardFromItem(liveDetail.item, now.today), "", categories).system)}
           onCommand={(text) => void runCommand(liveDetail, text)}
           onClose={() => showDetail(undefined)}
           onEdit={() => {

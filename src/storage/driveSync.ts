@@ -22,6 +22,8 @@ export type Synced = v.InferOutput<typeof SyncedSchema>;
 
 export type DriveSyncResult = { synced: Synced; pushed: string[]; pulled: string[] };
 
+type PendingPrune = { name: string; id: string; content: string };
+
 async function hash(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 
@@ -96,7 +98,10 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
   const pulled: string[] = [];
   /** Log lines only this folder held, merged into Drive's logs this round: the snapshot merge must not hide them. */
   const localOnly: Change[] = [];
-  const folded = foldedBy(await local.read("snapshot.json"));
+  /** MCP log prunes deferred until Drive's snapshot.json is up to date, so a failed snapshot upload never drops folded lines. */
+  const pendingPrunes: PendingPrune[] = [];
+  const snapshotText = await local.read("snapshot.json");
+  const folded = foldedBy(snapshotText);
   const remote = new Map<string, RemoteFile>();
 
   for (const file of await drive.list()) {
@@ -104,6 +109,12 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       remote.set(file.name, file);
     }
   }
+
+  const snapshotFile = remote.get("snapshot.json");
+  const snapshotRecorded = synced["snapshot.json"];
+  const snapshotLast = snapshotRecorded?.id !== undefined && snapshotFile !== undefined && snapshotRecorded.id !== snapshotFile.id ? undefined : snapshotRecorded;
+  const snapshotHash = snapshotText === undefined ? undefined : await hash(snapshotText);
+  const snapshotOnDrive = snapshotFile !== undefined && snapshotHash !== undefined && snapshotHash === snapshotLast?.local && snapshotFile.md5 === snapshotLast?.remote;
 
   const names = new Set([...(await local.list()).filter(isOwnSyncFile), ...remote.keys()]);
 
@@ -151,9 +162,13 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       const remoteText = await drive.download(file.id);
       const toDrive = newLines(text, remoteText, folded);
       const toLocal = newLines(remoteText, text, folded);
-      // An MCP log changed here is this PC's (its server writes only here), so Drive's copy follows its prunes.
-      // Another device's log is only added to on Drive: its owner may still need what this folder folded.
-      const driveText = appended(name.startsWith("log-mcp-") ? withoutPruned(remoteText, text, folded) : remoteText, toDrive);
+      // An MCP log changed since the last synced round is this PC's (without a watermark, reconnect/folder switch may
+      // hold another PC's MCP log, so only add to Drive). Wait until Drive's snapshot matches ours before pruning Drive.
+      const canPruneDrive = name.startsWith("log-mcp-") && last !== undefined && snapshotText !== undefined;
+      const driveAppendOnly = appended(remoteText, toDrive);
+      const drivePruned = canPruneDrive ? appended(withoutPruned(remoteText, text, folded), toDrive) : driveAppendOnly;
+      const deferPrune = !snapshotOnDrive && drivePruned !== driveAppendOnly;
+      const driveText = deferPrune ? driveAppendOnly : drivePruned;
       let remoteMd5 = file.md5;
 
       localOnly.push(...changesDriveLacks(text, remoteText));
@@ -170,6 +185,10 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
       // What the file holds unless the MCP server wrote meanwhile; if it did, the next round sees a change and sends it.
       next[name] = { local: await hash(appended(text, toLocal)), remote: remoteMd5, id: file.id };
+
+      if (deferPrune) {
+        pendingPrunes.push({ name, id: file.id, content: drivePruned });
+      }
     } else if (localChanged && (ours || file === undefined) && text !== undefined && localHash !== undefined) {
       const sent = file === undefined ? await drive.create(name, text) : await drive.update(file.id, text);
 
@@ -181,6 +200,19 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       await local.write(name, received);
       next[name] = { local: await hash(received), remote: file.md5, id: file.id };
       pulled.push(name);
+    }
+  }
+
+  for (const prune of pendingPrunes) {
+    const sent = await drive.update(prune.id, prune.content);
+    const entry = next[prune.name];
+
+    if (entry !== undefined) {
+      next[prune.name] = { ...entry, remote: sent.md5 };
+    }
+
+    if (!pushed.includes(prune.name)) {
+      pushed.push(prune.name);
     }
   }
 

@@ -231,7 +231,7 @@ export class SyncStore {
    */
   async compactIfDue(threshold: number): Promise<boolean> {
     const seen = new Map(Object.entries(this.#snapshot.seen));
-    const lastWrite = (device: string) => Math.max(seen.get(device) ?? -Infinity, ...(this.#logs.get(device) ?? []).map((c) => c.ts));
+    const lastWrite = (device: string) => (this.#logs.get(device) ?? []).reduce((latest, c) => Math.max(latest, c.ts), seen.get(device) ?? -Infinity);
     const active = (device: string) => device === this.#deviceId || lastWrite(device) > this.#now() - ACTIVE_WITHIN_MS;
     const devices = [...new Set([...this.#logs.keys(), this.#deviceId])].filter(active).toSorted();
     // Entries already folded but kept for a while (PRUNE_AFTER_MS) are not pending.

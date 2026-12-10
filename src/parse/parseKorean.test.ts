@@ -879,3 +879,37 @@ describe("음력 (lunar)", () => {
     expect(parseKorean("음력 3월 5일 생일", "2051-06-01")).toEqual({ flags: ["checkDate"], rest: "음력 3월 5일 생일" });
   });
 });
+
+describe("review fixes (2026-12-10)", () => {
+  test("year-qualified month parts resolve in that year instead of falling back to this month", () => {
+    expect(parseKorean("2027년 12월 말 계약 만료", today)).toEqual({
+      date: { kind: "single", date: "2027-12-31" },
+      flags: ["checkDate"],
+      rest: "계약 만료",
+    });
+    expect(parseKorean("2027년 12월 말일 정산", today)).toEqual({
+      date: { kind: "single", date: "2027-12-31" },
+      flags: [],
+      rest: "정산",
+    });
+    expect(parseKorean("28년 2월 말일 점검", today)).toEqual({
+      date: { kind: "single", date: "2028-02-29" },
+      flags: [],
+      rest: "점검",
+    });
+    expect(parseKorean("다음 해 3월 말 마감", today)).toEqual({
+      date: { kind: "single", date: "2027-03-31" },
+      flags: ["checkDate"],
+      rest: "마감",
+    });
+    expect(parseKorean("2027년 3월 첫째주 금요일 회의", today)).toEqual({
+      date: { kind: "single", date: "2027-03-05" },
+      flags: [],
+      rest: "회의",
+    });
+  });
+
+  test("bare 말 after a duration like 3개월 말 is not read as this month's end", () => {
+    expect(parseKorean("3개월 말 정산", today).date).toBeUndefined();
+  });
+});
