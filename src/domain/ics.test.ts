@@ -89,6 +89,23 @@ test("long lines are folded at 75 octets", () => {
   expect(text).toContain("\r\n ");
 });
 
+test("미정, a slot and a time with no end look as before to other calendars; X-MALPLAN-TIME keeps them for malplan", () => {
+  const undecided = lines([item({ time: { kind: "undecided" } })]);
+  const dinner = lines([item({ time: { kind: "slot", slot: "dinner" } })]);
+  const open = lines([item({ time: { kind: "exact", start: { hour: 9, minute: 0 } } })]);
+  const day = lines([item({ time: { kind: "exact", start: { hour: 10, minute: 0 }, end: { hour: 10, minute: 0 } } })]);
+
+  expect(undecided).toEqual(expect.arrayContaining(["DTSTART;VALUE=DATE:20261031", "DTEND;VALUE=DATE:20261101", "X-MALPLAN-TIME:undecided"]));
+  expect(dinner).toEqual(expect.arrayContaining(["DTSTART:20261031T180000", "DTEND:20261031T190000", "X-MALPLAN-TIME:dinner"]));
+  expect(open).toEqual(expect.arrayContaining(["DTSTART:20261031T090000", "DTEND:20261031T100000", "X-MALPLAN-TIME:noend"]));
+  expect(day).toEqual(expect.arrayContaining(["DTSTART:20261031T100000", "DTEND:20261101T100000", "X-MALPLAN-TIME:24h"]));
+
+  // DTSTART/DTEND already say these.
+  const said = lines([item({}), item({ time: { kind: "exact", start: { hour: 19, minute: 0 }, end: { hour: 20, minute: 0 } } })]);
+
+  expect(said.filter((line) => line.startsWith("X-MALPLAN-TIME"))).toEqual([]);
+});
+
 test("an end past midnight lands on the next day; weekly rules count weeks from Sunday", () => {
   const late = lines([item({ time: { kind: "exact", start: { hour: 23, minute: 30 } } })]);
 

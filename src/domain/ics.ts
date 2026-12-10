@@ -1,10 +1,10 @@
 // iCalendar (RFC 5545) export so other calendar apps can import malplan's items.
 import { addDays, type IsoDate } from "./date";
-import type { Item } from "./item";
+import type { Item, ItemTime } from "./item";
 import { expand, type Recurrence } from "./recurrence";
 import { LUNAR_YEAR_RANGE } from "./holidays";
 import { lookaheadDays } from "./lists";
-import { firstOccurrence as firstInSchedule, isDone, SLOT_START } from "./schedule";
+import { firstOccurrence as firstInSchedule, isDone, minutesOf, SLOT_START } from "./schedule";
 import type { ClockTime } from "../parse/parseKorean";
 
 const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -54,7 +54,7 @@ function component(item: Item, stamp: string): string[] {
         ? [`RRULE:FREQ=DAILY;UNTIL=${compact(last)}T235959`]
         : [];
 
-  // A dated task is an event to other calendars; these notes let malplan's own import keep kind and timed ranges.
+  // A dated task is an event to other calendars; these notes let malplan's own import keep kind, timed ranges and time.
   const meta: string[] = [];
 
   if (item.kind === "task") {
@@ -69,7 +69,32 @@ function component(item: Item, stamp: string): string[] {
     meta.push(lunarMeta(when.rule));
   }
 
+  const note = timeNote(item.time);
+
+  if (note !== undefined) {
+    meta.push(`X-MALPLAN-TIME:${note}`);
+  }
+
   return ["BEGIN:VEVENT", ...common, ...meta, ...timing, ...recurrence, "END:VEVENT"];
+}
+
+/**
+ * X-MALPLAN-TIME, for a time DTSTART/DTEND alone read back as another one: 미정 goes out as all-day, a slot (at its
+ * start) and a time with no end with a one-hour end, and an end at the start's own time (a day later) reads as none.
+ */
+function timeNote(time: ItemTime): string | undefined {
+  switch (time.kind) {
+    case "undecided":
+      return "undecided";
+    case "slot":
+      return time.slot;
+    case "exact":
+      if (time.end === undefined) return "noend";
+
+      return minutesOf(time.end) === minutesOf(time.start) ? "24h" : undefined;
+    case "anytime":
+      return undefined;
+  }
 }
 
 function startClock(item: Item): ClockTime | undefined {

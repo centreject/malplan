@@ -1,8 +1,10 @@
 // iCalendar (RFC 5545) import: events and todos from another calendar app become malplan items. Text from outside, so
 // every value is checked here and anything this app cannot represent is reported rather than guessed.
+import * as v from "valibot";
 import { addDays, daysInMonth, isRealDate, weekdayOf, type IsoDate, type Weekday } from "./date";
 import type { Item, ItemTime, ItemWhen } from "./item";
 import { expand, type Recurrence } from "./recurrence";
+import { SLOT_START } from "./schedule";
 import type { ClockTime } from "../parse/parseKorean";
 
 export type IcsImport = { items: Item[]; warnings: string[] };
@@ -94,10 +96,11 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
 
   const endProp = props.find((p) => p.name === "DTEND");
   const end = endProp === undefined ? afterDuration(start, props.find((p) => p.name === "DURATION")?.value) : moment(endProp, zone);
+  const time = ownTime(props.find((p) => p.name === "X-MALPLAN-TIME")?.value, timeOf(start, end));
   const rangeEnd = props.find((p) => p.name === "X-MALPLAN-RANGE")?.value.trim();
 
   if (rangeEnd !== undefined && isRealDate(rangeEnd) && rangeEnd >= start.date) {
-    return { when: { kind: "range", start: start.date, end: rangeEnd }, time: timeOf(start, end) };
+    return { when: { kind: "range", start: start.date, end: rangeEnd }, time };
   }
 
   // malplan's own 음력 yearly repeat: other calendars only see its dates (RDATE), this brings the rule back.
@@ -107,7 +110,7 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
     const rule = lunarRule(lunarProp.value, start.date, zone, props);
 
     if (rule !== undefined) {
-      return { when: { kind: "recurring", rule }, time: timeOf(start, end) };
+      return { when: { kind: "recurring", rule }, time };
     }
 
     warnings.push(`${title}: 음력 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
@@ -119,7 +122,7 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
     const rule = recurrence(rrule.value, start.date, zone, props);
 
     if (rule !== undefined) {
-      return { when: { kind: "recurring", rule }, time: timeOf(start, end) };
+      return { when: { kind: "recurring", rule }, time };
     }
 
     warnings.push(`${title}: 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
@@ -130,10 +133,10 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
   const overnight = start.clock !== undefined && end?.clock !== undefined && last === addDays(start.date, 1) && minutesOf(end.clock) <= minutesOf(start.clock);
 
   if (last > start.date && !overnight) {
-    return { when: { kind: "range", start: start.date, end: last }, time: start.clock === undefined ? { kind: "anytime" } : { kind: "exact", start: start.clock } };
+    return { when: { kind: "range", start: start.date, end: last }, time: start.clock === undefined ? time : { kind: "exact", start: start.clock } };
   }
 
-  return { when: { kind: "single", date: start.date }, time: timeOf(start, end) };
+  return { when: { kind: "single", date: start.date }, time };
 }
 
 function todoWhen(props: Property[], zone: string): Built | undefined {
@@ -154,6 +157,38 @@ function timeOf(start: Moment, end: Moment | undefined): ItemTime {
   }
 
   return end?.clock === undefined || sameClock(end.clock, start.clock) ? { kind: "exact", start: start.clock } : { kind: "exact", start: start.clock, end: end.clock };
+}
+
+const SlotSchema = v.picklist(["morning", "lunch", "dinner", "night"]);
+
+/**
+ * malplan's own X-MALPLAN-TIME (see ics.ts) for a time DTSTART/DTEND alone read as another one: "undecided", a slot,
+ * "noend" or "24h". It counts only while they still read as malplan wrote them, so a time changed in another calendar
+ * wins; any other value is ignored.
+ */
+function ownTime(note: string | undefined, read: ItemTime): ItemTime {
+  const value = note?.trim();
+
+  // 미정 goes out as all-day.
+  if (read.kind !== "exact") {
+    return value === "undecided" && read.kind === "anytime" ? { kind: "undecided" } : read;
+  }
+
+  // An end at the start's own time (a day later) reads back as none.
+  if (read.end === undefined) {
+    return value === "24h" ? { kind: "exact", start: read.start, end: read.start } : read;
+  }
+
+  // A slot and a time with no end go out with an end one hour after the start.
+  if (minutesOf(read.end) !== (minutesOf(read.start) + 60) % (24 * 60)) {
+    return read;
+  }
+
+  if (value === "noend") {
+    return { kind: "exact", start: read.start };
+  }
+
+  return v.is(SlotSchema, value) && sameClock(SLOT_START[value], read.start) ? { kind: "slot", slot: value } : read;
 }
 
 /** DTSTART/DTEND/DUE/EXDATE value: a date, a floating time, a UTC time ("Z"), or a time in its TZID. */
