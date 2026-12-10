@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.31 (2026-12-10)
+
+- Parser: "밤 12시" or "자정" in a repeat moves every day of it to the next ("매주 금요일 밤 12시 백업" is every Saturday at 0:00, marked "다음 날로 해석함"). "이달 말경", "월말경" and "15일경" read 경 like 쯤. "2027년 12월 말" and "다음 해 3월 말" are that year's month end; "3개월 말" is no date.
+- 말로 고치기: a time alone ("오후 5시로") on an undated task makes it today's, keeping the time; "하루 미뤄 자정으로" is the end of the shifted day.
+- An item exported to .ics and imported back keeps its time: 미정, a slot such as 점심, a time with no end and an end 24 hours later no longer come back as other times.
+- Claude: a reply cut off at the length limit says so instead of failing to read; API errors are told apart by the SDK's error classes (SDK 1.19).
+- Google Drive sync: pruning an MCP log on Drive waits until Drive has the snapshot that folded those lines, and a reconnect never trims another PC's MCP log.
+- Google sign-in: a request from another program to the sign-in port no longer ends the wait.
+- The MCP settings and the storage settings say to copy the MCP config again after moving the folder.
+- The global shortcut warning is checked again when settings close. The tab editor's "분류 추가" row and the confirm footer on narrow windows look as designed again.
+- Build: the workflows no longer leave the checkout token in .git/config; development dependencies have no known vulnerabilities.
+
 ## 0.2.30 (2026-12-09)
 
 - The global shortcut now defaults to Ctrl+Alt+M: Ctrl+Alt+Space is the Claude app's, and whichever started first took it. A saved shortcut is kept, so change it under 시작 · 창 if it is still Ctrl+Alt+Space. If the shortcut cannot be registered at start, the main screen says so, with a button to the setting (before, only the settings page did).
