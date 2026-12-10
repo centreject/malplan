@@ -21,7 +21,7 @@ export type ParsedTime =
 
 /**
  * Guesses the confirm screen should mark as "추정"; checkDate = date words left that the rules could not read,
- * nextDayMidnight = 자정 / 밤 12시 with no date, read as tonight's: tomorrow at 0:00.
+ * nextDayMidnight = 자정 / 밤 12시 with no date, read as tonight's: tomorrow at 0:00; or in a repeat, moved a day later.
  */
 export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidnight";
 
@@ -135,6 +135,16 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
       // With no date it is tonight's midnight, as for "오늘 밤 12시": today's 0:00 has already passed.
       date = { kind: "single", date: addDays(today, 1) };
       flags.push("nextDayMidnight");
+    } else if (date?.kind === "recurring" && days === 1) {
+      // "매주 금요일 밤 12시" is every Saturday at 0:00, as "금요일 밤 12시" is Saturday's.
+      const later = dayAfter(date.rule);
+
+      if (later === undefined) {
+        flags.push("checkDate");
+      } else {
+        date = { kind: "recurring", rule: later };
+        flags.push("nextDayMidnight");
+      }
     }
   }
 
@@ -159,6 +169,59 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
   }
 
   return result;
+}
+
+const NEXT_WEEKDAY = [1, 2, 3, 4, 5, 6, 0] as const;
+
+/**
+ * The same repeat a day later, start and end included: 매주 금요일 becomes 매주 토요일, 매월 15일 매월 16일, 매월 31일
+ * (the last day) 매월 1일, 매년 12월 31일 매년 1월 1일. Undefined when no rule of its kind names those days: 매월 28~30일
+ * (in a shorter month the day after is the 1st, not the last day), N째 주 요일, 2월 28일 (29일 in a leap year), 음력, and
+ * every other week, month or year, counted from the start's week, month or year, which can move with it.
+ */
+function dayAfter(rule: Recurrence): Recurrence | undefined {
+  const later = daysAfter(rule);
+
+  if (later === undefined) {
+    return undefined;
+  }
+
+  later.start = addDays(rule.start, 1);
+
+  if (rule.until !== undefined) {
+    later.until = addDays(rule.until, 1);
+  }
+
+  return later;
+}
+
+/** `dayAfter` before its start and end move. */
+function daysAfter(rule: Recurrence): Recurrence | undefined {
+  if (rule.freq === "daily") {
+    return { ...rule };
+  }
+
+  if ((rule.interval ?? 1) > 1 || rule.freq === "lunarYearly" || "nth" in rule) {
+    return undefined;
+  }
+
+  if (rule.freq === "weekly") {
+    return { ...rule, weekdays: rule.weekdays.map((day) => NEXT_WEEKDAY[day]).toSorted((a, b) => a - b) };
+  }
+
+  // A monthly 31일 is each month's last day (shorter months fall back to it), so the day after is the 1st.
+  if (rule.freq === "monthly") {
+    return rule.day <= 27 ? { ...rule, day: rule.day + 1 } : rule.day >= 31 ? { ...rule, day: 1 } : undefined;
+  }
+
+  // February is the one month whose length changes from year to year; 2026 stands for any year for the others.
+  if (rule.month === 2) {
+    return rule.day <= 27 ? { ...rule, day: rule.day + 1 } : undefined;
+  }
+
+  const length = daysInMonth(2026, rule.month);
+
+  return rule.day < length ? { ...rule, day: rule.day + 1 } : rule.day === length ? { ...rule, month: (rule.month % 12) + 1, day: 1 } : undefined;
 }
 
 /**
@@ -381,7 +444,7 @@ function takeDateRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
 
 /** A word ends here: end, space, punctuation, or a particle that itself ends. "내일신문", "오늘의집" do not. */
 // Time words may follow with no space: "오늘저녁", "내일아침 9시", "내일3시".
-const WORD_END = "(?=$|[\\s\\d,.!?~·()\\-]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:은|는|이|가|에|에는|에도|엔|까지|부터|도|로|의|쯤|중|안에|날)(?=$|[\\s,.!?~]))";
+const WORD_END = "(?=$|[\\s\\d,.!?~·()\\-]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:은|는|이|가|에|에는|에도|엔|까지|부터|도|로|의|쯤|경|중|안에|날)(?=$|[\\s,.!?~]))";
 
 const RELATIVE_DAY = new Map([
   ["그그글피", 5], ["그글피", 4], ["글피", 3], ["내일모레", 2], ["낼모레", 2], ["모레", 2], ["명후일", 2], ["익익일", 2],

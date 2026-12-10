@@ -43,6 +43,10 @@ describe("applyEditCommand midnight", () => {
   test("a date with it still names the day: 금요일 자정 is the end of Friday", () => {
     expect(edit("금요일 자정으로")?.card).toMatchObject({ date: "2026-10-10", start: "00:00" });
   });
+
+  test("a repeat's midnight names no day of this item: only the time changes", () => {
+    expect(edit("매주 금요일 밤 12시로")?.card).toMatchObject({ date: "2026-10-07", start: "00:00" });
+  });
 });
 
 describe("applyEditCommand on a repeating item", () => {

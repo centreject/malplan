@@ -93,8 +93,9 @@ export function applyEditCommand(
   }
 
   const parsed = parseKorean(rest, today);
-  // "자정으로" names no day: midnight ends the item's own day, not today.
-  const parsedDate = parsed.flags.includes("nextDayMidnight") ? addDays(from, 1) : parsed.date?.kind === "single" ? parsed.date.date : undefined;
+  // "자정으로" names no day: midnight ends the item's own day, not today. A repeat ("매주 금요일 밤 12시로") moves no date here.
+  const singleDate = parsed.date?.kind === "single" ? parsed.date.date : undefined;
+  const parsedDate = singleDate !== undefined && parsed.flags.includes("nextDayMidnight") ? addDays(from, 1) : singleDate;
 
   if (shift === null && parsedDate !== undefined) {
     date = parsedDate;
