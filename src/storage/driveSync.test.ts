@@ -62,8 +62,8 @@ function snapshotEntries(snapshot: Snapshot): string[] {
   return snapshot.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
 }
 
-/** A log line written by PC a's MCP server. */
-const mcpLine = (ts: number) => `${JSON.stringify({ ts, device: "mcp-pc-a", entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
+/** A log line written by an MCP server (defaults to PC a's). */
+const mcpLine = (ts: number, from = "mcp-pc-a") => `${JSON.stringify({ ts, device: from, entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
 
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
@@ -288,16 +288,16 @@ describe("syncWithDrive", () => {
   test("reconnecting without a watermark never strips another PC's MCP log on Drive", async () => {
     const drive = new FakeDrive();
     const a = device("a", drive);
-    const otherMcpLine = (ts: number) => `${JSON.stringify({ ts, device: "mcp-pc-b", entity: "item", id: `b${ts}`, field: "title", value: `PC B ${ts}` })}\n`;
+    const otherLines = mcpLine(1, "mcp-pc-b") + mcpLine(2, "mcp-pc-b");
 
     await drive.create("snapshot.json", JSON.stringify({ version: 1, compactedAt: 0, seen: {}, entities: [] }));
-    await drive.create("log-mcp-pc-b.jsonl", otherMcpLine(1) + otherMcpLine(2));
+    await drive.create("log-mcp-pc-b.jsonl", otherLines);
     // PC a holds a newer local snapshot and a stale empty copy of PC b's MCP log when reconnecting with no watermark.
     await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 10, seen: { "mcp-pc-b": 2 }, entities: [] }));
     await a.folder.write("log-mcp-pc-b.jsonl", "");
 
     await syncWithDrive(a.folder, drive, "a", {});
-    expect(drive.content("log-mcp-pc-b.jsonl")).toBe(otherMcpLine(1) + otherMcpLine(2));
+    expect(drive.content("log-mcp-pc-b.jsonl")).toBe(otherLines);
   });
 
   test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {
