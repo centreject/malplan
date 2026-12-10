@@ -93,7 +93,8 @@ export function applyEditCommand(
   }
 
   const parsed = parseKorean(rest, today);
-  const midnight = parsed.flags.includes("nextDayMidnight");
+  // A repeat ("매주 금요일 밤 12시로") carries the same flag but moves no date here.
+  const midnight = parsed.date?.kind === "single" && parsed.flags.includes("nextDayMidnight");
 
   if (midnight) {
     // "자정으로" names no day: midnight ends the item's own day (or the shifted day for "하루 미뤄 자정으로"), not today.

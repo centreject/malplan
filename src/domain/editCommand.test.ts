@@ -44,6 +44,10 @@ describe("applyEditCommand midnight", () => {
     expect(edit("금요일 자정으로")?.card).toMatchObject({ date: "2026-10-10", start: "00:00" });
   });
 
+  test("a repeat's midnight names no day of this item: only the time changes", () => {
+    expect(edit("매주 금요일 밤 12시로")?.card).toMatchObject({ date: "2026-10-07", start: "00:00" });
+  });
+
   test("combined with a relative shift it ends the shifted day", () => {
     expect(edit("하루 미뤄 자정으로")?.card).toMatchObject({ date: "2026-10-09", timeMode: "exact", start: "00:00" });
   });

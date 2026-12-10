@@ -168,23 +168,41 @@ async function openAiCompatible(url: string, apiKey: string, model: string, prom
   return content;
 }
 
+/** Claude answered but stopped without a usable reply (refused, or cut off); the message is the text for the user. */
+class StopReasonError extends Error {}
+
 async function claude(apiKey: string, model: string, prompt: Prompt): Promise<string> {
   // Loaded only when Claude is chosen: keeps the always-on app's startup bundle small.
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   // The key is the user's own and stays on their machine; the desktop app calls Anthropic directly.
   const client = new Anthropic({ apiKey, fetch: httpFetch, dangerouslyAllowBrowser: true, timeout: TIMEOUT_MS, maxRetries: 1 });
 
-  const response = await client.messages.create({
-    model,
-    max_tokens: 2000,
-    // A small extraction: lowest effort keeps it fast and cheap.
-    output_config: { effort: "low" },
-    system: prompt.system,
-    messages: [{ role: "user", content: prompt.user }],
-  });
+  const response = await client.messages
+    .create({
+      model,
+      // The reply is one small JSON object; thinking (always on, short at low effort) counts toward this too.
+      max_tokens: 2000,
+      // A small extraction: lowest effort keeps it fast and cheap.
+      output_config: { effort: "low" },
+      system: prompt.system,
+      messages: [{ role: "user", content: prompt.user }],
+    })
+    .catch((cause: unknown) => {
+      // Sorted by the SDK's error classes, then thrown as the other providers fail, so connectionErrorText reads all alike.
+      if (cause instanceof Anthropic.APIConnectionTimeoutError) {
+        throw new DOMException("Claude API", "TimeoutError");
+      }
+
+      throw cause instanceof Anthropic.APIError && cause.status !== undefined ? new Error(`HTTP ${cause.status}`) : cause;
+    });
 
   if (response.stop_reason === "refusal") {
-    throw new Error("요청이 거절되었습니다.");
+    throw new StopReasonError("요청이 거절되었습니다.");
+  }
+
+  // Half a JSON object, or nothing when thinking used it all: either way not a reply to use.
+  if (response.stop_reason === "max_tokens") {
+    throw new StopReasonError("응답이 길이 제한에 걸려 중간에 잘렸습니다.");
   }
 
   return response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
@@ -252,9 +270,13 @@ const HTTP_STATUS_TEXT = new Map([
 
 /** Plain Korean for a failed request. The app's HTTP client can reject with a bare string. */
 export function connectionErrorText(error: Error | string): string {
+  if (error instanceof StopReasonError) {
+    return error.message;
+  }
+
   const message = error instanceof Error ? error.message : error;
-  // "HTTP 401" from openAiCompatible, "401 {...}" from the Anthropic SDK.
-  const status = /^(?:HTTP )?([45]\d\d)\b/.exec(message)?.[1];
+  // "HTTP 401" from every provider: claude() rewords the SDK's error status the same way.
+  const status = /^HTTP ([45]\d\d)\b/.exec(message)?.[1];
 
   if (status !== undefined) {
     return `${HTTP_STATUS_TEXT.get(status) ?? "서버에 문제가 있습니다."} (HTTP ${status})`;

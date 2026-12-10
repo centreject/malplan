@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { timeLabel } from "./format";
 import { toIcs } from "./ics";
 import { parseIcs } from "./icsImport";
-import type { Item } from "./item";
+import type { Item, ItemTime, ItemWhen } from "./item";
 
 function item(id: string, fields: Partial<Item>): Item {
   return { id, title: id, kind: "event", categoryId: "c", when: { kind: "single", date: "2026-11-18" }, time: { kind: "anytime" }, done: [], ...fields };
@@ -29,8 +30,7 @@ describe("parseIcs", () => {
       { ...items[1], place: undefined, note: undefined },
       { ...items[2], place: undefined, note: undefined },
       // DTSTART is the first occurrence, so the rule starts there.
-      // No end time is exported as one hour, which comes back as the end.
-      { ...items[3], time: { kind: "exact", start: { hour: 19, minute: 0 }, end: { hour: 20, minute: 0 } }, place: undefined, note: undefined },
+      { ...items[3], place: undefined, note: undefined },
       { ...items[4], place: undefined, note: undefined },
       { ...items[5], place: undefined, note: undefined },
     ]);
@@ -116,6 +116,8 @@ describe("parseIcs", () => {
 const calendar = (...lines: string[]) => ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "SUMMARY:x", ...lines, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
 
 const whenOf = (...lines: string[]) => parseIcs(calendar(...lines), "Asia/Seoul", "c").items[0]?.when;
+
+const timeOf = (...lines: string[]) => parseIcs(calendar(...lines), "Asia/Seoul", "c").items[0]?.time;
 
 describe("review fixes (2026-11-19)", () => {
 
@@ -215,5 +217,56 @@ describe("음력 yearly repeat in .ics", () => {
 
     expect(bad.warnings).toHaveLength(1);
     expect(bad.items[0]?.when).toEqual({ kind: "single", date: "2026-09-25" });
+  });
+});
+
+describe("malplan's own time on round-trip (review 2026-12-10)", () => {
+  const times: ItemTime[] = [
+    { kind: "anytime" },
+    { kind: "undecided" },
+    { kind: "slot", slot: "morning" },
+    { kind: "slot", slot: "lunch" },
+    { kind: "slot", slot: "dinner" },
+    { kind: "slot", slot: "night" },
+    { kind: "exact", start: { hour: 9, minute: 30 } },
+    // No end, and the hour other calendars get runs past midnight.
+    { kind: "exact", start: { hour: 23, minute: 30 } },
+    // A real one-hour end, the very hour a 점심 slot goes out as.
+    { kind: "exact", start: { hour: 12, minute: 0 }, end: { hour: 13, minute: 0 } },
+    { kind: "exact", start: { hour: 22, minute: 0 }, end: { hour: 1, minute: 0 } },
+    // An end at the start's own time is a day later.
+    { kind: "exact", start: { hour: 10, minute: 0 }, end: { hour: 10, minute: 0 } },
+  ];
+
+  const whens: [string, ItemWhen][] = [
+    ["single", { kind: "single", date: "2026-11-18" }],
+    ["range", { kind: "range", start: "2026-11-20", end: "2026-11-22" }],
+    ["weekly", { kind: "recurring", rule: { freq: "weekly", weekdays: [3], start: "2026-11-18", until: "2026-12-30", except: ["2026-12-02"] } }],
+    ["lunar", { kind: "recurring", rule: { freq: "lunarYearly", month: 8, day: 15, start: "2026-09-25" } }],
+  ];
+
+  const cases = whens.flatMap(([label, when]) => times.map((time) => ({ name: `${label} ${timeLabel(time)}`, when, time })));
+
+  test.each(cases)("$name comes back as it was", ({ when, time }) => {
+    const back = parseIcs(toIcs([item("x", { when, time })], "20261118T000000Z"), "Asia/Seoul", "c");
+
+    expect(back.warnings).toEqual([]);
+    expect(back.items.map((i) => ({ when: i.when, time: i.time }))).toEqual([{ when, time }]);
+  });
+
+  test("a value it does not know, or a time changed in another calendar, is read from DTSTART/DTEND as before", () => {
+    const noon = ["DTSTART:20261118T120000", "DTEND:20261118T130000"];
+    const hour: ItemTime = { kind: "exact", start: { hour: 12, minute: 0 }, end: { hour: 13, minute: 0 } };
+
+    for (const value of ["", "brunch", "LUNCH", "slot=lunch", "lunch;noend"]) {
+      expect(timeOf(...noon, `X-MALPLAN-TIME:${value}`)).toEqual(hour);
+    }
+
+    // Moved or lengthened elsewhere: DTSTART/DTEND are no longer what malplan wrote for that time.
+    expect(timeOf("DTSTART:20261118T150000", "DTEND:20261118T160000", "X-MALPLAN-TIME:lunch")).toEqual({ kind: "exact", start: { hour: 15, minute: 0 }, end: { hour: 16, minute: 0 } });
+    expect(timeOf("DTSTART:20261118T120000", "DTEND:20261118T143000", "X-MALPLAN-TIME:noend")).toEqual({ kind: "exact", start: { hour: 12, minute: 0 }, end: { hour: 14, minute: 30 } });
+    expect(timeOf(...noon, "X-MALPLAN-TIME:undecided")).toEqual(hour);
+    expect(timeOf(...noon, "X-MALPLAN-TIME:24h")).toEqual(hour);
+    expect(timeOf("DTSTART;VALUE=DATE:20261118", "X-MALPLAN-TIME:noend")).toEqual({ kind: "anytime" });
   });
 });

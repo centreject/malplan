@@ -880,6 +880,54 @@ describe("음력 (lunar)", () => {
   });
 });
 
+describe("review leftovers (2026-12-10)", () => {
+  const midnight = { kind: "exact", start: { hour: 0, minute: 0 } };
+
+  test.each([
+    ["매주 금요일 밤 12시 백업", { freq: "weekly", weekdays: [6], start: "2026-10-06" }],
+    ["매주 토요일 자정 백업", { freq: "weekly", weekdays: [0], start: "2026-10-06" }],
+    ["매주 금, 토 밤 12시 정리", { freq: "weekly", weekdays: [0, 6], start: "2026-10-06" }],
+    ["매일 밤 12시 일기", { freq: "daily", start: "2026-10-06" }],
+    ["매월 15일 밤 12시 결제", { freq: "monthly", day: 16, start: "2026-10-06" }],
+    ["12월 28일까지 매주 월요일 밤 12시 보고", { freq: "weekly", weekdays: [2], start: "2026-10-06", until: "2026-12-29" }],
+    ["매년 12월 31일 밤 12시 타종", { freq: "yearly", month: 1, day: 1, start: "2026-10-06" }],
+  ])("%s: midnight in a repeat moves every day of it to the next, as 금요일 밤 12시 is Saturday 0:00", (text, rule) => {
+    const result = parseKorean(text, today);
+
+    expect(result.date).toEqual({ kind: "recurring", rule });
+    expect(result.time).toEqual(midnight);
+    expect(result.flags).toEqual(["nextDayMidnight"]);
+  });
+
+  test.each(["매월 30일 밤 12시 정산", "매월 셋째 주 금요일 밤 12시 모임", "격주 금요일 밤 12시 백업", "매년 2월 28일 밤 12시 정산", "매년 음력 3월 5일 밤 12시 제사"])(
+    "%s: a repeat whose next days no rule of its kind can name keeps its days, flagged",
+    (text) => {
+      const result = parseKorean(text, today);
+
+      expect(result.date).toEqual(parseKorean(text.replace("밤 12시", "0시"), today).date);
+      expect(result.flags).toEqual(["checkDate"]);
+    },
+  );
+
+  test("0시 in a repeat stays on its own day", () => {
+    expect(parseKorean("매주 금요일 0시 백업", today)).toMatchObject({ date: { kind: "recurring", rule: { weekdays: [5], start: today } }, flags: [] });
+  });
+
+  test.each([
+    ["이번 달 말경 보고서", "2026-10-31", "보고서", ["checkDate"]],
+    ["월말경 정산", "2026-10-31", "정산", ["checkDate"]],
+    ["다음 달 말경 이사", "2026-11-30", "이사", ["checkDate"]],
+    ["15일경 회의", "2026-10-15", "회의", []],
+    ["내일경 연락", "2026-10-06", "연락", []],
+  ])("%s: 경 after a date word is read like 쯤", (text, date, rest, flags) => {
+    expect(parseKorean(text, today)).toEqual({ date: single(date), rest, flags });
+  });
+
+  test.each([["내일 경기 관람", "경기 관람"], ["월말 경기", "경기"]])("%s: a word starting with 경 is not the suffix", (text, rest) => {
+    expect(parseKorean(text, today).rest).toBe(rest);
+  });
+});
+
 describe("review fixes (2026-12-10)", () => {
   test("year-qualified month parts resolve in that year instead of falling back to this month", () => {
     expect(parseKorean("2027년 12월 말 계약 만료", today)).toEqual({

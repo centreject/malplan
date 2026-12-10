@@ -1,5 +1,6 @@
 //! The loopback redirect of a desktop sign-in: a listener on 127.0.0.1 and a random port, which takes the browser's
-//! one redirect and hands its query to TypeScript. Thin glue: the sign-in itself (PKCE, state, tokens) is in TS.
+//! one redirect and hands its query to TypeScript. Thin glue: the sign-in itself (PKCE, state, tokens) is in TS, which
+//! passes its state here only so that a request with another state (another local program's) cannot end the wait.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -56,10 +57,11 @@ pub fn oauth_cancel(state: State<Redirect>) {
     }
 }
 
-/// Waits for the redirect and returns its query ("code=…&state=…" or "error=…"). Requests without either (a favicon
-/// or an idle speculative browser socket) are ignored and the wait goes on.
+/// Waits for the redirect with the state `expected` and returns its query ("code=…&state=…" or "error=…&state=…").
+/// Anything else (a favicon, an idle speculative browser socket, or another program's request with another state or
+/// none) is ignored and the wait goes on.
 #[tauri::command(async)]
-pub fn oauth_wait(state: State<Redirect>) -> Result<String, String> {
+pub fn oauth_wait(state: State<Redirect>, expected: String) -> Result<String, String> {
     let (listener, cancel) = {
         let mut guard = state.0.lock().map_err(|e| e.to_string())?;
         let listener = guard.listener.take().ok_or("no sign-in in progress")?;
@@ -68,10 +70,10 @@ pub fn oauth_wait(state: State<Redirect>) -> Result<String, String> {
         (listener, cancel)
     };
 
-    wait_on(listener, &cancel, WAIT)
+    wait_on(listener, &cancel, WAIT, &expected)
 }
 
-fn wait_on(listener: TcpListener, cancel: &AtomicBool, timeout: Duration) -> Result<String, String> {
+fn wait_on(listener: TcpListener, cancel: &AtomicBool, timeout: Duration, expected: &str) -> Result<String, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
 
     let started = Instant::now();
@@ -83,7 +85,7 @@ fn wait_on(listener: TcpListener, cancel: &AtomicBool, timeout: Duration) -> Res
 
         match listener.accept() {
             Ok((mut stream, _)) => {
-                if let Some(query) = handle_connection(&mut stream) {
+                if let Some(query) = handle_connection(&mut stream, expected) {
                     return Ok(query);
                 }
             }
@@ -96,7 +98,7 @@ fn wait_on(listener: TcpListener, cancel: &AtomicBool, timeout: Duration) -> Res
 }
 
 /// Handles one loopback socket; transient read errors (e.g. Chromium speculative preconnect) return None so the wait continues.
-fn handle_connection(stream: &mut TcpStream) -> Option<String> {
+fn handle_connection(stream: &mut TcpStream, expected: &str) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
 
@@ -120,7 +122,7 @@ fn handle_connection(stream: &mut TcpStream) -> Option<String> {
         }
     }
 
-    if let Some(query) = redirect_query(&line) {
+    if let Some(query) = redirect_query(&line, expected) {
         let page = if query_has_error(&query) { ERROR_PAGE } else { DONE_PAGE };
         let _ = write!(
             stream,
@@ -140,12 +142,15 @@ fn handle_connection(stream: &mut TcpStream) -> Option<String> {
     None
 }
 
-/// "GET /?code=1&state=2 HTTP/1.1" gives "code=1&state=2"; only a redirect carrying a code or an error counts.
-fn redirect_query(request_line: &str) -> Option<String> {
+/// "GET /?code=1&state=2 HTTP/1.1" gives "code=1&state=2" when `expected` is "2": only a redirect carrying a code or an
+/// error and exactly this sign-in's state counts. Like `readRedirect` in TS, it reads the first state.
+fn redirect_query(request_line: &str, expected: &str) -> Option<String> {
     let target = request_line.strip_prefix("GET ")?.split(' ').next()?;
     let query = target.split_once('?')?.1;
+    let redirect = query.split('&').any(|pair| pair.starts_with("code=") || pair.starts_with("error="));
+    let ours = query.split('&').find_map(|pair| pair.strip_prefix("state=")) == Some(expected);
 
-    query.split('&').any(|pair| pair.starts_with("code=") || pair.starts_with("error=")).then(|| query.to_string())
+    (redirect && ours).then(|| query.to_string())
 }
 
 fn query_has_error(query: &str) -> bool {
@@ -159,13 +164,63 @@ mod tests {
 
     #[test]
     fn only_a_redirect_with_a_code_or_an_error_is_taken() {
-        assert_eq!(redirect_query("GET /?state=s&code=4%2F0A HTTP/1.1\r\n"), Some("state=s&code=4%2F0A".into()));
-        assert_eq!(redirect_query("GET /?error=access_denied&state=s HTTP/1.1"), Some("error=access_denied&state=s".into()));
-        assert_eq!(redirect_query("GET /favicon.ico HTTP/1.1"), None);
-        assert_eq!(redirect_query("POST /?code=1 HTTP/1.1"), None);
-        assert_eq!(redirect_query("GET /?decode=1 HTTP/1.1"), None);
+        assert_eq!(redirect_query("GET /?state=s&code=4%2F0A HTTP/1.1\r\n", "s"), Some("state=s&code=4%2F0A".into()));
+        assert_eq!(redirect_query("GET /?error=access_denied&state=s HTTP/1.1", "s"), Some("error=access_denied&state=s".into()));
+        assert_eq!(redirect_query("GET /favicon.ico HTTP/1.1", "s"), None);
+        assert_eq!(redirect_query("POST /?code=1&state=s HTTP/1.1", "s"), None);
+        assert_eq!(redirect_query("GET /?decode=1&state=s HTTP/1.1", "s"), None);
+        assert_eq!(redirect_query("GET /?state=s HTTP/1.1", "s"), None);
         assert!(query_has_error("error=access_denied&state=s"));
         assert!(!query_has_error("code=4%2F0A&state=s"));
+    }
+
+    #[test]
+    fn only_a_redirect_with_exactly_this_sign_ins_state_is_taken() {
+        let take = |query: &str| redirect_query(&format!("GET /?{query} HTTP/1.1"), "Zk3-_q");
+
+        assert_eq!(take("code=c&state=Zk3-_q"), Some("code=c&state=Zk3-_q".into()));
+        assert_eq!(take("code=c&state=other"), None);
+        assert_eq!(take("error=access_denied&state=other"), None);
+        assert_eq!(take("code=c"), None);
+        assert_eq!(take("code=c&state="), None);
+        assert_eq!(take("code=c&state=Zk3"), None);
+        assert_eq!(take("code=c&state=Zk3-_qX"), None);
+        assert_eq!(take("code=c&state=XZk3-_q"), None);
+        assert_eq!(take("code=c&xstate=Zk3-_q"), None);
+        assert_eq!(take("code=c&state=other&state=Zk3-_q"), None);
+    }
+
+    #[test]
+    fn a_request_with_another_state_gets_404_and_the_wait_goes_on_to_the_real_redirect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
+
+        let handle = std::thread::spawn(move || wait_on(listener, &cancel_bg, Duration::from_secs(5), "ours"));
+
+        // Another local program's request, which used to end the wait.
+        let mut other = TcpStream::connect(addr).unwrap();
+
+        other.write_all(b"GET /?code=x&state=y HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+
+        let mut refused = String::new();
+
+        other.read_to_string(&mut refused).unwrap();
+
+        assert!(refused.starts_with("HTTP/1.1 404 "));
+
+        // The browser's redirect after it.
+        let mut browser = TcpStream::connect(addr).unwrap();
+
+        browser.write_all(b"GET /?state=ours&code=4%2F0A HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+
+        let mut response = String::new();
+
+        browser.read_to_string(&mut response).unwrap();
+
+        assert_eq!(handle.join().unwrap().unwrap(), "state=ours&code=4%2F0A");
+        assert!(response.contains("로그인을 마쳤습니다"));
     }
 
     #[test]
@@ -175,7 +230,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
 
-        let handle = std::thread::spawn(move || wait_on(listener, &cancel_bg, Duration::from_secs(5)));
+        let handle = std::thread::spawn(move || wait_on(listener, &cancel_bg, Duration::from_secs(5), "s"));
 
         // Idle speculative socket closed without sending anything.
         drop(TcpStream::connect(addr).unwrap());
@@ -199,7 +254,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
 
-        let handle = std::thread::spawn(move || wait_on(listener, &cancel_bg, Duration::from_secs(30)));
+        let handle = std::thread::spawn(move || wait_on(listener, &cancel_bg, Duration::from_secs(30), "s"));
 
         cancel.store(true, Ordering::SeqCst);
 

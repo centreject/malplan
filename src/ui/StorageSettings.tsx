@@ -125,6 +125,10 @@ export function StorageSettings({ dir, errors, unsaved, onSwitch, drive }: Stora
       <p className="settings-note">
         다른 기기와 공유하려면 NAS 공유 폴더나 클라우드 동기화 폴더를 고르세요. 기기마다 같은 폴더를 지정하면 됩니다.
       </p>
+      <p className="settings-note">
+        AI 도구(MCP)를 연결해 두었다면 폴더를 바꾼 뒤 &quot;AI 도구 연결&quot;의 설정 문구를 다시 복사해 넣으세요. 그 설정에는 폴더가 적혀
+        있어서, 그대로 두면 AI 도구는 옛 폴더를 계속 씁니다.
+      </p>
       <div className="storage-actions">
         <button type="button" className="text-button bordered" disabled={busy} onClick={() => void pick()}>
           <FolderOpen size={16} strokeWidth={2} /> 폴더 선택…
