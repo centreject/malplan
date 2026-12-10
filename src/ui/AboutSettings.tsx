@@ -11,7 +11,8 @@ const NOTICES: [name: string, license: string, use: string][] = [
   ["React", "MIT", "화면"],
   ["valibot", "MIT", "데이터 검사"],
   ["Lucide", "ISC", "아이콘"],
-  ["Anthropic TypeScript SDK", "MIT", "Claude API 연결 (키를 넣은 경우)"],
+  ["Anthropic TypeScript SDK", "Apache-2.0", "Claude API 연결 (키를 넣은 경우)"],
+  ["OpenTelemetry API", "Apache-2.0", "Anthropic SDK에 포함"],
 ];
 
 /** Settings page "정보": the version and the open-source notices. */

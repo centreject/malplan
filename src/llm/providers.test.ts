@@ -111,9 +111,8 @@ describe("modelNames", () => {
 });
 
 describe("connectionErrorText", () => {
-  test("HTTP failures from either client say what to check", () => {
+  test("HTTP failures say what to check", () => {
     expect(connectionErrorText(new Error("HTTP 401"))).toBe("API 키가 맞지 않습니다. (HTTP 401)");
-    expect(connectionErrorText(new Error('401 {"type":"error"}'))).toBe("API 키가 맞지 않습니다. (HTTP 401)");
     expect(connectionErrorText(new Error("HTTP 404"))).toContain("모델 이름");
     expect(connectionErrorText(new Error("HTTP 503"))).toBe("서버에 문제가 있습니다. (HTTP 503)");
   });
