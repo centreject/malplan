@@ -904,27 +904,33 @@ function takeYearPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined 
  */
 function takeMonthPart(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   const pattern = new RegExp(
-    `(?:${MONTH_PREFIX}|(올해|금년|내년|명년|내후년|작년|재작년)\\s*(\\d{1,2})월|(?<![\\d가-힣]|[년해]\\s*)(\\d{1,2})월)?\\s*(?:의\\s*)?` +
-      `(?:(\\d{1,2})일|(말일|마지막\\s*날|(?<![가-힣])월\\s*말${WORD_END}|(?<=[달월]\\s*)말${WORD_END})|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
+    `(?:${MONTH_PREFIX}|(?:(?<!\\d)(\\d{4}|\\d{2})년|(?<![가-힣])${YEAR_WORD})\\s*(\\d{1,2})월|(?<![\\d가-힣]|[년해]\\s*)(\\d{1,2})월)?\\s*(?:의\\s*)?` +
+      `(?:(\\d{1,2})일|(말일|마지막\\s*날|(?<![\\d가-힣])월\\s*말${WORD_END}|(?<=[달월]\\s*)말${WORD_END})|(첫\\s*날)|${NTH}\\s*(주\\s*)?(?:의\\s*)?([일월화수목금토])요일|([일월화수목금토])요일)`,
   );
 
   let resolved: IsoDate | undefined;
+  let vague = false;
 
   const match = scanner.take(pattern, (m) => {
-    const [, prefix, yearWord, yearMonth, explicit, day, last, first, nth, row, nthDay, bareDay] = m;
+    const [, prefix, yearNum, yearWord, yearMonth, explicit, day, last, first, nth, row, nthDay, bareDay] = m;
     const hasMonth = prefix !== undefined || yearMonth !== undefined || explicit !== undefined;
 
-    // Bare "15일" and bare weekdays belong to other rules; bare 말일 / 둘째주 금요일 count.
+    // Bare "15일", bare weekdays, and bare "말" after an unread month ("3개월 말") belong elsewhere; bare 말일 / 월말 / 둘째주 금요일 count.
     // Bare "마지막 금요일" is this month's last Friday; bare "첫 월요일" is too vague to guess.
-    if (!hasMonth && (day !== undefined || first !== undefined || bareDay !== undefined || (nth !== undefined && row === undefined && nth !== "마지막"))) {
+    if (
+      !hasMonth &&
+      (day !== undefined || first !== undefined || bareDay !== undefined || last === "말" || (nth !== undefined && row === undefined && nth !== "마지막"))
+    ) {
       return false;
     }
 
     const spec = { day, last, first, nth, row, weekday: nthDay ?? bareDay };
+    const year = yearNum !== undefined ? fullYear(yearNum, today) : partsOf(today).year + yearOffset(yearWord);
 
     resolved = yearMonth === undefined
       ? monthPart(today, prefix, explicit, spec)
-      : validMonthDay(yearMonth, "1") ? dayIn(partsOf(today).year + (YEAR_OFFSET.get(yearWord ?? "") ?? 0), Number(yearMonth), spec) : undefined;
+      : validMonthDay(yearMonth, "1") ? dayIn(year, Number(yearMonth), spec) : undefined;
+    vague = last?.endsWith("말") === true;
 
     return resolved !== undefined;
   });
@@ -933,7 +939,7 @@ function takeMonthPart(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
     return undefined;
   }
 
-  if (match[6]?.endsWith("말") === true) {
+  if (vague) {
     flags.push("checkDate");
   }
 

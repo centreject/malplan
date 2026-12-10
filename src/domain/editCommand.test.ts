@@ -47,6 +47,10 @@ describe("applyEditCommand midnight", () => {
   test("a repeat's midnight names no day of this item: only the time changes", () => {
     expect(edit("매주 금요일 밤 12시로")?.card).toMatchObject({ date: "2026-10-07", start: "00:00" });
   });
+
+  test("combined with a relative shift it ends the shifted day", () => {
+    expect(edit("하루 미뤄 자정으로")?.card).toMatchObject({ date: "2026-10-09", timeMode: "exact", start: "00:00" });
+  });
 });
 
 describe("applyEditCommand on a repeating item", () => {
@@ -234,4 +238,32 @@ test("clearing and adding a note in the same request does not revive the cleared
   const replaced = applyEditCommand(cardFromItem(withNote, today), "메모 지우고 메모에 노트북 챙기기 추가", today, categories);
 
   expect(replaced !== undefined && replaced !== REPEAT_DATE_REFUSAL && replaced.card.note).toBe("노트북 챙기기");
+});
+
+test("an undated task given only a time becomes due today and keeps the time on save", () => {
+  const someday: Item = { ...item, id: "u", kind: "task", when: { kind: "none" }, time: { kind: "anytime" } };
+  const exact = applyEditCommand(cardFromItem(someday, today), "오후 5시로 바꿔", today, categories);
+  const slot = applyEditCommand(cardFromItem(someday, today), "저녁으로 바꿔", today, categories);
+  const midnight = applyEditCommand(cardFromItem(someday, today), "자정으로 바꿔", today, categories);
+  const placeOnly = applyEditCommand(cardFromItem(someday, today), "장소는 강남역으로", today, categories);
+
+  expect(exact !== undefined && exact !== REPEAT_DATE_REFUSAL && itemFromCard(exact.card, "u")).toMatchObject({
+    kind: "task",
+    when: { kind: "single", date: today },
+    time: { kind: "exact", start: { hour: 17, minute: 0 } },
+  });
+  expect(slot !== undefined && slot !== REPEAT_DATE_REFUSAL && itemFromCard(slot.card, "u")).toMatchObject({
+    kind: "task",
+    when: { kind: "single", date: today },
+    time: { kind: "slot", slot: "dinner" },
+  });
+  expect(midnight !== undefined && midnight !== REPEAT_DATE_REFUSAL && itemFromCard(midnight.card, "u")).toMatchObject({
+    kind: "task",
+    when: { kind: "single", date: "2026-10-06" },
+    time: { kind: "exact", start: { hour: 0, minute: 0 } },
+  });
+  expect(placeOnly !== undefined && placeOnly !== REPEAT_DATE_REFUSAL && itemFromCard(placeOnly.card, "u")).toMatchObject({
+    when: { kind: "none" },
+    place: "강남역",
+  });
 });

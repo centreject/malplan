@@ -93,12 +93,15 @@ export function applyEditCommand(
   }
 
   const parsed = parseKorean(rest, today);
-  // "자정으로" names no day: midnight ends the item's own day, not today. A repeat ("매주 금요일 밤 12시로") moves no date here.
-  const singleDate = parsed.date?.kind === "single" ? parsed.date.date : undefined;
-  const parsedDate = singleDate !== undefined && parsed.flags.includes("nextDayMidnight") ? addDays(from, 1) : singleDate;
+  // A repeat ("매주 금요일 밤 12시로") carries the same flag but moves no date here.
+  const midnight = parsed.date?.kind === "single" && parsed.flags.includes("nextDayMidnight");
 
-  if (shift === null && parsedDate !== undefined) {
-    date = parsedDate;
+  if (midnight) {
+    // "자정으로" names no day: midnight ends the item's own day (or the shifted day for "하루 미뤄 자정으로"), not today.
+    date = addDays(date, 1);
+    next.endDate = card.endDate === "" ? "" : addDays(next.endDate, 1);
+  } else if (shift === null && parsed.date?.kind === "single") {
+    date = parsed.date.date;
     // A range moves whole: "11월 25일로" on 11/20–11/22 is 11/25–11/27, not an end before its start.
     next.endDate = card.endDate === "" ? "" : addDays(card.endDate, dayNumber(date) - dayNumber(from));
   }
@@ -112,8 +115,8 @@ export function applyEditCommand(
     next.slot = parsed.time.slot;
   }
 
-  // An undated task's form holds today only as a placeholder: "오늘로" / "오늘 3시" still gives it that date.
-  const datedNow = card.kind === "undated" && (shift !== null || parsed.date?.kind === "single");
+  // An undated task's form holds today only as a placeholder: "오늘로", "오늘 3시", or a time alone ("3시로") gives it that date.
+  const datedNow = card.kind === "undated" && (shift !== null || parsed.date?.kind === "single" || parsed.time !== undefined);
 
   if (date === from && !datedNow) {
     return editResult(card, next, categories);

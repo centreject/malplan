@@ -1730,8 +1730,9 @@ ul {
   color: var(--ink-2);
 }
 
-.cat-add {
-  display: flex;
+.cat-add-button {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
   margin-top: 8px;
 }
@@ -2063,11 +2064,12 @@ ul {
   font-size: 11px;
 }
 
+/* One inner margin for every dialog: 24px, matching the header. */
 .confirm-foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px 16px;
+  padding: 12px 24px 18px;
   border-top: 1px solid var(--line);
 }
 
@@ -2847,11 +2849,6 @@ ul {
   box-shadow:
     inset 0 var(--band-h) 0 var(--band),
     0 8px 24px color-mix(in srgb, var(--shadow) 16%, transparent);
-}
-
-/* One inner margin for every dialog: 24px, matching the header. */
-.confirm-foot {
-  padding: 12px 24px 18px;
 }
 
 /* 말로 고치기: one line under the details, then the usual footer. */

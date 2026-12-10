@@ -62,8 +62,8 @@ function snapshotEntries(snapshot: Snapshot): string[] {
   return snapshot.entities.map((c) => `${c.entity}:${c.id}:${c.field}=${JSON.stringify(c.value)}`).toSorted();
 }
 
-/** A log line written by PC a's MCP server. */
-const mcpLine = (ts: number) => `${JSON.stringify({ ts, device: "mcp-pc-a", entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
+/** A log line written by an MCP server (defaults to PC a's). */
+const mcpLine = (ts: number, from = "mcp-pc-a") => `${JSON.stringify({ ts, device: from, entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
 
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
@@ -248,6 +248,56 @@ describe("syncWithDrive", () => {
     expect(await a.folder.read("log-mcp-pc-a.jsonl")).toBe(mcpLine(3) + mcpLine(4));
     expect(drive.content("log-mcp-pc-a.jsonl")).toBe(mcpLine(3) + mcpLine(4));
     expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
+  });
+
+  test("MCP log pruning on Drive waits until Drive's snapshot has those lines, so a failed snapshot upload drops nothing", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 0, seen: { "mcp-pc-a": 1 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-a.jsonl", mcpLine(1) + mcpLine(2) + mcpLine(3));
+    await a.sync();
+
+    // Local snapshot now folds line 2 and the MCP server pruned lines 1-2, but snapshot.json has not reached Drive yet.
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 10, seen: { "mcp-pc-a": 2 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-a.jsonl", mcpLine(3) + mcpLine(4));
+
+    const realUpdate = drive.update.bind(drive);
+    const snapshotId = drive.files.find((f) => f.name === "snapshot.json")?.id;
+    let failSnapshot = true;
+
+    drive.update = async (id, content) => {
+      if (failSnapshot && id === snapshotId) {
+        throw new Error("Drive HTTP 503");
+      }
+
+      return realUpdate(id, content);
+    };
+
+    await expect(a.sync()).rejects.toThrow("Drive HTTP 503");
+    // Line 2 is not in Drive's snapshot yet, so Drive's MCP log must still hold lines 1 and 2 alongside the new line 4.
+    expect(drive.content("log-mcp-pc-a.jsonl")).toBe(mcpLine(1) + mcpLine(2) + mcpLine(3) + mcpLine(4));
+
+    failSnapshot = false;
+    await a.sync();
+    expect(drive.content("log-mcp-pc-a.jsonl")).toBe(mcpLine(3) + mcpLine(4));
+    expect(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot.seen["mcp-pc-a"]).toBe(2);
+    expect(await a.sync()).toMatchObject({ pushed: [], pulled: [] });
+  });
+
+  test("reconnecting without a watermark never strips another PC's MCP log on Drive", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const otherLines = mcpLine(1, "mcp-pc-b") + mcpLine(2, "mcp-pc-b");
+
+    await drive.create("snapshot.json", JSON.stringify({ version: 1, compactedAt: 0, seen: {}, entities: [] }));
+    await drive.create("log-mcp-pc-b.jsonl", otherLines);
+    // PC a holds a newer local snapshot and a stale empty copy of PC b's MCP log when reconnecting with no watermark.
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 10, seen: { "mcp-pc-b": 2 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-b.jsonl", "");
+
+    await syncWithDrive(a.folder, drive, "a", {});
+    expect(drive.content("log-mcp-pc-b.jsonl")).toBe(otherLines);
   });
 
   test("reconnecting without a watermark keeps MCP lines Drive does not have yet", async () => {
