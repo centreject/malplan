@@ -98,6 +98,8 @@ npm run tauri dev
 claude mcp add malplan -- node "<설치 폴더>\mcp\malplan-mcp.mjs" --dir "<동기화 폴더>"
 ```
 
+`--dir`은 설정할 때의 동기화 폴더입니다. 앱에서 저장 위치를 바꾸면 MCP 설정도 새 폴더로 바꿔야 합니다(그대로 두면 MCP는 옛 폴더를 계속 씁니다).
+
 도구: `list_schedule`, `find_schedule`, `preview_schedule`, `add_schedule`, `complete_task`, `uncomplete_task`, `edit_schedule`, `delete_schedule`. 날짜는 항상 malplan의 파서가 계산하고, 추가와 수정은 미리보기를 거칩니다.
 
 ## 개발

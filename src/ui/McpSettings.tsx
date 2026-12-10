@@ -41,6 +41,10 @@ export function McpSettings({ dir }: { dir: string | undefined }) {
         Claude, Gemini, Codex 같은 AI 도구에서 &quot;다음 주 일정 알려줘&quot;, &quot;금요일까지 보고서 제출 추가해줘&quot;처럼 malplan 일정을 보고 추가할 수
         있습니다. 날짜는 malplan이 직접 계산하고, 추가하기 전에 미리보기로 확인을 받습니다. Node.js가 설치되어 있어야 합니다.
       </p>
+      <p className="window-note">
+        설정 문구에는 지금 저장 위치(--dir 폴더)가 들어 있습니다. &quot;저장 · 백업&quot;에서 폴더를 바꾸면 문구를 다시 복사해 AI 도구 설정도
+        바꿔 주세요. 그대로 두면 AI 도구는 옛 폴더를 계속 읽고 씁니다.
+      </p>
       {paths === undefined ? (
         <p className="window-note">데스크톱 앱에서만 설정 문구를 만들 수 있습니다.</p>
       ) : (
