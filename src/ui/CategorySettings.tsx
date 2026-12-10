@@ -113,7 +113,7 @@ export function CategorySettings({ categories, tabs, onAdd, onRename, onRecolor,
           ),
         )}
       </ul>
-      <button type="button" className="text-button cat-add" onClick={() => setAdded(onAdd())}>
+      <button type="button" className="text-button cat-add-button" onClick={() => setAdded(onAdd())}>
         <Plus size={16} strokeWidth={2} aria-hidden="true" />
         분류 추가
       </button>
