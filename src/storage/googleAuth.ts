@@ -189,7 +189,8 @@ export async function signIn(client: GoogleClient, fetcher: typeof fetch): Promi
   let query: string;
 
   try {
-    query = await invoke<string>("oauth_wait");
+    // The listener skips requests without this state, so another program's request to the port cannot end the wait.
+    query = await invoke<string>("oauth_wait", { expected: state });
   } catch (error) {
     if (error === "sign-in cancelled") {
       throw new Error("로그인을 취소했습니다.", { cause: error });
