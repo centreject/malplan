@@ -55,13 +55,13 @@ export function createUpdateStore(control: UpdateControl): UpdateStore {
     try {
       const update = await control.check();
 
-      if (checkRun !== run || state.phase === "installing") {
+      if (checkRun !== run) {
         return;
       }
 
       set(update === null ? { phase: "latest" } : { phase: "available", update });
     } catch (error) {
-      if (checkRun !== run || state.phase === "installing") {
+      if (checkRun !== run) {
         return;
       }
 
