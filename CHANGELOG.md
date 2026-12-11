@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.31 (2026-12-10)
+## 0.2.32 (2026-12-11)
+
+0.2.31 was built but not published; this release includes it.
+
+- Reminders: an item that arrives with the 5-minute tray refresh, or is added on this PC, after its lead time still reminds before it starts. A check that crosses midnight late (23:59, then 0:01) no longer skips reminders at 0:00 or just before. Starting the app or switching folders does not replay reminders that already passed.
+- Parser: "0시 N분 전" in a repeat is the day before ("매주 금요일 0시 5분 전" is every Thursday at 23:55); a repeat that no rule can shift that way is marked "날짜 확인". 밤 12시 and "0시 N분 전" in a date range shift the range too.
+- .ics import: a time changed in another calendar (an end removed, or a different length) is no longer replaced by malplan's own time note.
+- 말로 고치기: when the AI fails, it says why (HTTP error, timeout, a cut-off Claude reply, or the local model's state) instead of always "AI에 연결하지 못했습니다".
+
+## 0.2.31 (2026-12-10, not published)
 
 - Parser: "밤 12시" or "자정" in a repeat moves every day of it to the next ("매주 금요일 밤 12시 백업" is every Saturday at 0:00, marked "다음 날로 해석함"). "이달 말경", "월말경" and "15일경" read 경 like 쯤. "2027년 12월 말" and "다음 해 3월 말" are that year's month end; "3개월 말" is no date.
 - 말로 고치기: a time alone ("오후 5시로") on an undated task makes it today's, keeping the time; "하루 미뤄 자정으로" is the end of the shifted day.
