@@ -3,7 +3,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { useEffect, useRef } from "react";
 import * as v from "valibot";
 import type { Item } from "../domain/item";
-import { checkFrom, dueReminders } from "../domain/reminders";
+import { checkFrom, diffFreshItems, dueReminders, type SeenItems } from "../domain/reminders";
 import { loadStored, saveStored } from "../storage/localStore";
 import type { Now } from "./useNow";
 
@@ -60,27 +60,29 @@ function saveSent(sent: Set<string>, today: string): void {
 }
 
 /** Fires reminders as the clock passes them. Checks once per minute via `now`. */
-export function useReminders(items: Item[], now: Now, settings: NotificationSettings): void {
+export function useReminders(items: Item[], now: Now, settings: NotificationSettings, ready = true): void {
   const last = useRef<Now | undefined>(undefined);
-  const seenItems = useRef<Set<Item> | undefined>(undefined);
+  const seenItems = useRef<SeenItems | undefined>(undefined);
 
   useEffect(() => {
+    // Wait for the board to finish loading (startup or folder switch) so the initial empty board
+    // never makes every loaded item look newly added.
+    if (!ready) {
+      return;
+    }
+
     const previous = last.current;
 
     last.current = now;
 
-    if (!settings.enabled) {
-      seenItems.current = new Set(items);
+    const { seen, fresh } = diffFreshItems(seenItems.current, items);
 
+    seenItems.current = seen;
+
+    if (!settings.enabled) {
       return;
     }
 
-    const known = seenItems.current;
-
-    seenItems.current = new Set(items);
-
-    // Items added or synced since the last check (e.g. 5-minute tray refresh) still remind if inside their lead window.
-    const fresh = known === undefined ? undefined : new Set(items.flatMap((item) => (known.has(item) ? [] : [item.id])));
     // After a same-day gap (sleep), dueReminders skips items that already started, so the gap never replays as a
     // burst of stale reminders.
     const from = checkFrom(previous, now.today, now.minutes);
@@ -95,5 +97,5 @@ export function useReminders(items: Item[], now: Now, settings: NotificationSett
     if (due.length > 0) {
       saveSent(sent, now.today);
     }
-  }, [items, now, settings]);
+  }, [items, now, settings, ready]);
 }

@@ -120,7 +120,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useReminders(items, now, notifications);
+  useReminders(items, now, notifications, persisted.ready);
 
   const [selected, setSelected] = useState<IsoDate>(now.today);
   const [weekAnchor, setWeekAnchor] = useState<IsoDate>(now.today);

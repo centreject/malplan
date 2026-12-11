@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item } from "./item";
-import { checkFrom, dueReminders, NO_REMINDER } from "./reminders";
+import { checkFrom, diffFreshItems, dueReminders, NO_REMINDER } from "./reminders";
 
 const today = "2026-10-08";
 
@@ -148,6 +148,37 @@ test("freshly added or synced items inside their lead window still remind until 
   expect(dueReminders([synced, started, older], today, at(13, 53), at(13, 54), 10, fresh)).toEqual([
     { key: "synced@840-10@2026-10-08", title: "synced", body: "14:00 (6분 후)" },
   ]);
+});
+
+test("diffFreshItems ignores initial load and unchanged reloaded clones, flagging only new or changed items", () => {
+  const tomorrow = item("exam", {
+    when: { kind: "single", date: "2026-10-09" },
+    time: { kind: "exact", start: { hour: 9, minute: 0 } },
+    remindMinutes: 1440,
+  });
+
+  const recurring = item("weekly", {
+    when: { kind: "recurring", rule: { freq: "weekly", weekdays: [4], start: "2026-10-01" } },
+    time: { kind: "exact", start: { hour: 14, minute: 0 } },
+  });
+
+  // First load: no fresh catch-up, so a "하루 전" item whose reminder passed at 09:00 does not burst at 14:00.
+  const initial = diffFreshItems(undefined, [tomorrow, recurring]);
+
+  expect(initial.fresh).toBeUndefined();
+  expect(dueReminders([tomorrow, recurring], today, at(13, 59), at(14, 0), 10, initial.fresh).map((r) => r.title)).toEqual([]);
+
+  // Folder reload produces fresh objects (even with different property order): unchanged items stay quiet.
+  const reloadedRecurring = item("weekly", {
+    when: { kind: "recurring", rule: { start: "2026-10-01", freq: "weekly", weekdays: [4] } },
+    time: { kind: "exact", start: { hour: 14, minute: 0 } },
+  });
+
+  const synced = item("synced", { time: { kind: "exact", start: { hour: 14, minute: 5 } } });
+  const afterReload = diffFreshItems(initial.seen, [{ ...tomorrow }, reloadedRecurring, synced]);
+
+  expect([...(afterReload.fresh ?? [])]).toEqual(["synced"]);
+  expect(dueReminders([{ ...tomorrow }, reloadedRecurring, synced], today, at(13, 59), at(14, 0), 10, afterReload.fresh).map((r) => r.title)).toEqual(["synced"]);
 });
 
 test("a slot honours its own setting: none, or a lead before the slot starts", () => {

@@ -1,5 +1,6 @@
 import { addDays, type IsoDate } from "./date";
 import type { Item } from "./item";
+import type { Recurrence } from "./recurrence";
 import { SLOT_START, formatClock, minutesOf, occurrencesOn, overdueTasks } from "./schedule";
 
 export type Reminder = { key: string; title: string; body: string };
@@ -14,6 +15,69 @@ const UNDECIDED_SUMMARY_AT = 8 * 60;
 
 /** The summary is a morning nudge: an undecided item added in the afternoon does not set it off. */
 const UNDECIDED_SUMMARY_UNTIL = 12 * 60;
+
+export type SeenItems = ReadonlyMap<string, string>;
+
+export type FreshItems = { seen: Map<string, string>; fresh: Set<string> | undefined };
+
+/**
+ * Tracks items by id and content so newly added or edited items can catch up on missed lead-time reminders,
+ * while initial load (no `previous`) and unchanged items reloaded on a folder switch stay quiet.
+ */
+export function diffFreshItems(previous: SeenItems | undefined, items: readonly Item[]): FreshItems {
+  const seen = new Map(items.map((item) => [item.id, itemFingerprint(item)]));
+
+  if (previous === undefined) {
+    return { seen, fresh: undefined };
+  }
+
+  const fresh = new Set<string>();
+
+  for (const [id, fingerprint] of seen) {
+    if (previous.get(id) !== fingerprint) {
+      fresh.add(id);
+    }
+  }
+
+  return { seen, fresh };
+}
+
+/** Stable content fingerprint independent of object identity or key order (e.g. after a folder reload). */
+function itemFingerprint(item: Item): string {
+  const { when, time } = item;
+
+  const whenKey = when.kind === "single"
+    ? ["s", when.date]
+    : when.kind === "range"
+      ? ["r", when.start, when.end]
+      : when.kind === "none"
+        ? ["n"]
+        : ruleKey(when.rule);
+
+  const timeKey = time.kind === "exact"
+    ? ["e", time.start.hour, time.start.minute, time.end?.hour ?? null, time.end?.minute ?? null]
+    : time.kind === "slot"
+      ? ["sl", time.slot]
+      : [time.kind];
+
+  return JSON.stringify([item.title, item.kind, whenKey, timeKey, item.place ?? "", item.remindMinutes ?? null, [...item.done].toSorted()]);
+}
+
+function ruleKey(rule: Recurrence): string {
+  const common = [rule.freq, rule.start, rule.until ?? "", rule.interval ?? 1, [...(rule.except ?? [])].toSorted()];
+
+  switch (rule.freq) {
+    case "daily":
+      return JSON.stringify(common);
+    case "weekly":
+      return JSON.stringify([...common, [...rule.weekdays].toSorted((a, b) => a - b)]);
+    case "monthly":
+      return JSON.stringify("day" in rule ? [...common, rule.day] : [...common, rule.nth, rule.weekday]);
+    case "yearly":
+    case "lunarYearly":
+      return JSON.stringify([...common, rule.month, rule.day]);
+  }
+}
 
 /**
  * Where the next check starts (exclusive), given the last check. The minute last checked is checked again: an item

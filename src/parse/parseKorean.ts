@@ -192,10 +192,20 @@ function shiftRule(rule: Recurrence, days: 1 | -1): Recurrence | undefined {
     return undefined;
   }
 
-  shifted.start = addDays(rule.start, days);
+  // Forward (+1, 밤 12시) moves start forward so today's already-passed 00:00 is skipped.
+  // Backward (-1, 0시 N분 전) keeps the original start so a repeating task does not start yesterday as immediately overdue.
+  if (days === 1) {
+    shifted.start = addDays(rule.start, 1);
+  }
 
   if (rule.until !== undefined) {
-    shifted.until = addDays(rule.until, days);
+    const until = addDays(rule.until, days);
+
+    if (until < shifted.start) {
+      return undefined;
+    }
+
+    shifted.until = until;
   }
 
   return shifted;

@@ -985,13 +985,14 @@ describe("review fixes (2026-12-11)", () => {
   });
 
   test.each([
-    ["매주 금요일 0시 5분 전 백업", { freq: "weekly", weekdays: [4], start: "2026-10-04" }],
-    ["매주 일요일 0시 5분 전 정리", { freq: "weekly", weekdays: [6], start: "2026-10-04" }],
-    ["매일 0시 5분 전 일기", { freq: "daily", start: "2026-10-04" }],
-    ["매월 1일 0시 5분 전 결제", { freq: "monthly", day: 31, start: "2026-10-04" }],
-    ["매월 15일 0시 5분 전 정산", { freq: "monthly", day: 14, start: "2026-10-04" }],
-    ["매년 1월 1일 0시 5분 전 알림", { freq: "yearly", month: 12, day: 31, start: "2026-10-04" }],
-  ])("%s: 0시 N분 전 in a repeat moves every day of it to the previous day at 23:55", (text, rule) => {
+    ["매주 금요일 0시 5분 전 백업", { freq: "weekly", weekdays: [4], start: today }],
+    ["매주 일요일 0시 5분 전 정리", { freq: "weekly", weekdays: [6], start: today }],
+    ["매일 0시 5분 전 일기", { freq: "daily", start: today }],
+    ["매월 1일 0시 5분 전 결제", { freq: "monthly", day: 31, start: today }],
+    ["매월 15일 0시 5분 전 정산", { freq: "monthly", day: 14, start: today }],
+    ["매년 1월 1일 0시 5분 전 알림", { freq: "yearly", month: 12, day: 31, start: today }],
+    ["12월 28일까지 매주 금요일 0시 5분 전 보고", { freq: "weekly", weekdays: [4], start: today, until: "2026-12-27" }],
+  ])("%s: 0시 N분 전 in a repeat moves occurrences and until back a day while keeping start at today", (text, rule) => {
     expect(parseKorean(text, today)).toMatchObject({
       date: { kind: "recurring", rule },
       time: { kind: "exact", start: { hour: 23, minute: 55 } },
@@ -999,7 +1000,7 @@ describe("review fixes (2026-12-11)", () => {
     });
   });
 
-  test.each(["매월 30일 0시 5분 전 정산", "매년 3월 1일 0시 5분 전 점검", "격주 금요일 0시 5분 전 백업"])(
+  test.each(["매월 30일 0시 5분 전 정산", "매년 3월 1일 0시 5분 전 점검", "격주 금요일 0시 5분 전 백업", "10월 5일까지 매일 0시 5분 전 약 먹기"])(
     "%s: an unshiftable repeat for 0시 N분 전 keeps its days and flags checkDate",
     (text) => {
       const result = parseKorean(text, today);
