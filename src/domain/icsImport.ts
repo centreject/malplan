@@ -1,7 +1,7 @@
 // iCalendar (RFC 5545) import: events and todos from another calendar app become malplan items. Text from outside, so
 // every value is checked here and anything this app cannot represent is reported rather than guessed.
 import * as v from "valibot";
-import { addDays, daysInMonth, isRealDate, weekdayOf, type IsoDate, type Weekday } from "./date";
+import { addDays, dayNumber, daysInMonth, isRealDate, weekdayOf, type IsoDate, type Weekday } from "./date";
 import type { Item, ItemTime, ItemWhen } from "./item";
 import { expand, type Recurrence } from "./recurrence";
 import { SLOT_START } from "./schedule";
@@ -96,7 +96,7 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
 
   const endProp = props.find((p) => p.name === "DTEND");
   const end = endProp === undefined ? afterDuration(start, props.find((p) => p.name === "DURATION")?.value) : moment(endProp, zone);
-  const time = ownTime(props.find((p) => p.name === "X-MALPLAN-TIME")?.value, timeOf(start, end));
+  const time = ownTime(props.find((p) => p.name === "X-MALPLAN-TIME")?.value, timeOf(start, end), start, end);
   const rangeEnd = props.find((p) => p.name === "X-MALPLAN-RANGE")?.value.trim();
 
   if (rangeEnd !== undefined && isRealDate(rangeEnd) && rangeEnd >= start.date) {
@@ -161,12 +161,20 @@ function timeOf(start: Moment, end: Moment | undefined): ItemTime {
 
 const SlotSchema = v.picklist(["morning", "lunch", "dinner", "night"]);
 
+function spanMinutes(start: Moment, end: Moment | undefined): number | undefined {
+  if (start.clock === undefined || end?.clock === undefined) {
+    return undefined;
+  }
+
+  return (dayNumber(end.date) - dayNumber(start.date)) * 24 * 60 + minutesOf(end.clock) - minutesOf(start.clock);
+}
+
 /**
  * malplan's own X-MALPLAN-TIME (see ics.ts) for a time DTSTART/DTEND alone read as another one: "undecided", a slot,
- * "noend" or "24h". It counts only while they still read as malplan wrote them, so a time changed in another calendar
- * wins; any other value is ignored.
+ * "noend" or "24h". It counts only while they still read as malplan wrote them (including the exact day span), so a
+ * time changed in another calendar wins; any other value is ignored.
  */
-function ownTime(note: string | undefined, read: ItemTime): ItemTime {
+function ownTime(note: string | undefined, read: ItemTime, start: Moment, end: Moment | undefined): ItemTime {
   const value = note?.trim();
 
   // 미정 goes out as all-day.
@@ -174,13 +182,15 @@ function ownTime(note: string | undefined, read: ItemTime): ItemTime {
     return value === "undecided" && read.kind === "anytime" ? { kind: "undecided" } : read;
   }
 
-  // An end at the start's own time (a day later) reads back as none.
+  const span = spanMinutes(start, end);
+
+  // An end at the start's own time, exactly a day later, reads back as none.
   if (read.end === undefined) {
-    return value === "24h" ? { kind: "exact", start: read.start, end: read.start } : read;
+    return value === "24h" && span === 24 * 60 ? { kind: "exact", start: read.start, end: read.start } : read;
   }
 
-  // A slot and a time with no end go out with an end one hour after the start.
-  if (minutesOf(read.end) !== (minutesOf(read.start) + 60) % (24 * 60)) {
+  // A slot and a time with no end go out with an end exactly one hour after the start.
+  if (span !== 60) {
     return read;
   }
 
