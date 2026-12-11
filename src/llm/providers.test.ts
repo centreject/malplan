@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import { buildPrompt } from "./extract";
 import {
   chatBody,
+  CLAUDE_MODELS,
+  claudeModelChoices,
   connectionErrorText,
   customEndpoint,
   LOCAL_MODEL,
@@ -137,5 +139,19 @@ describe("chatBody", () => {
     expect(chatBody("m", prompt, "plain")).not.toContain("response_format");
     // A custom server with no model name is called "local" too, but is not known to take the schema.
     expect(chatBody(LOCAL_MODEL, prompt, "plain")).not.toContain("response_format");
+  });
+});
+
+describe("claudeModelChoices", () => {
+  test("keeps standard options for known or empty model ids", () => {
+    expect(claudeModelChoices("")).toEqual(CLAUDE_MODELS);
+    expect(claudeModelChoices(CLAUDE_MODELS[1].id)).toEqual(CLAUDE_MODELS);
+  });
+
+  test("appends an unknown saved model id so the select does not lie about the active model", () => {
+    const choices = claudeModelChoices("claude-3-5-sonnet-20241022");
+
+    expect(choices).toHaveLength(CLAUDE_MODELS.length + 1);
+    expect(choices.at(-1)).toEqual({ id: "claude-3-5-sonnet-20241022", name: "claude-3-5-sonnet-20241022 (저장된 모델)" });
   });
 });

@@ -13,7 +13,7 @@ import {
 } from "../llm/localModel";
 import { localServer, type LocalStatus } from "../llm/localServer";
 import {
-  CLAUDE_MODELS,
+  claudeModelChoices,
   customEndpoint,
   DEFAULT_MODELS,
   fetchModels,
@@ -253,8 +253,11 @@ export function AiSettings({ settings, onChange }: AiSettingsProps) {
           {settings.provider === "anthropic" ? (
             <label className="window-option">
               모델
-              <select value={settings.model} onChange={(event) => onChange({ ...settings, model: event.target.value })}>
-                {CLAUDE_MODELS.map((m) => (
+              <select
+                value={settings.model === "" ? DEFAULT_MODELS.anthropic : settings.model}
+                onChange={(event) => onChange({ ...settings, model: event.target.value })}
+              >
+                {claudeModelChoices(settings.model).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
                   </option>
