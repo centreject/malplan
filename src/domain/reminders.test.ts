@@ -134,8 +134,8 @@ test("crossing midnight with a delayed tick still fires 00:00 and late-evening r
   const from = checkFrom({ today: "2026-10-07", minutes: at(23, 50) }, today, at(0, 1));
 
   expect(dueReminders([afterMidnight, fivePast, alreadyStarted], today, from, at(0, 1), 10).map((r) => [r.title, r.body])).toEqual([
-    ["ten", "0:10 (9분 후)"],
     ["five", "0:05 (4분 후)"],
+    ["ten", "0:10 (9분 후)"],
   ]);
 });
 
