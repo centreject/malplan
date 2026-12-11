@@ -30,3 +30,22 @@ export function aiFailureNote(results: readonly PromiseSettledResult<unknown>[],
 
   return failures.length < results.length ? `${results.length}개 중 ${failures.length}개만 해당 · ${why}` : why;
 }
+
+const RULE_EDIT_HINT = "규칙으로 읽는 요청은 됩니다. 예: 3시로 바꿔, 하루 미뤄, 장소는 강남역으로";
+
+/** What "말로 고치기" says when its AI fallback fails: names the provider error or local server state, not a blanket link error. */
+export function commandFailureNote(error: Error | string, provider: string, localStatus: LocalStatus | undefined): string {
+  if (provider !== "local") {
+    return `${connectionErrorText(error)} ${RULE_EDIT_HINT}`;
+  }
+
+  if (localStatus === "no-model") {
+    return `로컬 AI 모델이 없습니다. 마이페이지 → AI 변환에서 받을 수 있습니다. ${RULE_EDIT_HINT}`;
+  }
+
+  if (localStatus === "error") {
+    return `로컬 AI 서버를 켜지 못했습니다. 마이페이지 → AI 변환에서 상태를 확인하세요. ${RULE_EDIT_HINT}`;
+  }
+
+  return `로컬 AI 모델이 아직 준비되지 않았습니다. ${RULE_EDIT_HINT}`;
+}

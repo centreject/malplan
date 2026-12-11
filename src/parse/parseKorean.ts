@@ -131,19 +131,24 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
 
     if (date?.kind === "single") {
       date = { kind: "single", date: addDays(date.date, days) };
+    } else if (date?.kind === "range") {
+      date = { kind: "range", start: addDays(date.start, days), end: addDays(date.end, days) };
     } else if (date === undefined && days === 1) {
       // With no date it is tonight's midnight, as for "오늘 밤 12시": today's 0:00 has already passed.
       date = { kind: "single", date: addDays(today, 1) };
       flags.push("nextDayMidnight");
-    } else if (date?.kind === "recurring" && days === 1) {
-      // "매주 금요일 밤 12시" is every Saturday at 0:00, as "금요일 밤 12시" is Saturday's.
-      const later = dayAfter(date.rule);
+    } else if (date?.kind === "recurring") {
+      // "매주 금요일 밤 12시" is every Saturday at 0:00; "매주 금요일 0시 5분 전" is every Thursday at 23:55.
+      const shifted = shiftRule(date.rule, days);
 
-      if (later === undefined) {
+      if (shifted === undefined) {
         flags.push("checkDate");
       } else {
-        date = { kind: "recurring", rule: later };
-        flags.push("nextDayMidnight");
+        date = { kind: "recurring", rule: shifted };
+
+        if (days === 1) {
+          flags.push("nextDayMidnight");
+        }
       }
     }
   }
@@ -173,29 +178,30 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
 
 const NEXT_WEEKDAY = [1, 2, 3, 4, 5, 6, 0] as const;
 
-/**
- * The same repeat a day later, start and end included: 매주 금요일 becomes 매주 토요일, 매월 15일 매월 16일, 매월 31일
- * (the last day) 매월 1일, 매년 12월 31일 매년 1월 1일. Undefined when no rule of its kind names those days: 매월 28~30일
- * (in a shorter month the day after is the 1st, not the last day), N째 주 요일, 2월 28일 (29일 in a leap year), 음력, and
- * every other week, month or year, counted from the start's week, month or year, which can move with it.
- */
-function dayAfter(rule: Recurrence): Recurrence | undefined {
-  const later = daysAfter(rule);
+const PREV_WEEKDAY = [6, 0, 1, 2, 3, 4, 5] as const;
 
-  if (later === undefined) {
+/**
+ * The same repeat shifted by +1 day (밤 12시 / 자정) or -1 day (0시 N분 전), start and end included.
+ * Undefined when no rule of its kind names those exact shifted days (short-month clamping boundaries,
+ * N째 주 요일, leap-day boundaries, 음력, and multi-interval weekly/monthly/yearly rules).
+ */
+function shiftRule(rule: Recurrence, days: 1 | -1): Recurrence | undefined {
+  const shifted = days === 1 ? daysAfter(rule) : daysBefore(rule);
+
+  if (shifted === undefined) {
     return undefined;
   }
 
-  later.start = addDays(rule.start, 1);
+  shifted.start = addDays(rule.start, days);
 
   if (rule.until !== undefined) {
-    later.until = addDays(rule.until, 1);
+    shifted.until = addDays(rule.until, days);
   }
 
-  return later;
+  return shifted;
 }
 
-/** `dayAfter` before its start and end move. */
+/** `shiftRule` (+1) before its start and end move. */
 function daysAfter(rule: Recurrence): Recurrence | undefined {
   if (rule.freq === "daily") {
     return { ...rule };
@@ -222,6 +228,39 @@ function daysAfter(rule: Recurrence): Recurrence | undefined {
   const length = daysInMonth(2026, rule.month);
 
   return rule.day < length ? { ...rule, day: rule.day + 1 } : rule.day === length ? { ...rule, month: (rule.month % 12) + 1, day: 1 } : undefined;
+}
+
+/** `shiftRule` (-1) before its start and end move. */
+function daysBefore(rule: Recurrence): Recurrence | undefined {
+  if (rule.freq === "daily") {
+    return { ...rule };
+  }
+
+  if ((rule.interval ?? 1) > 1 || rule.freq === "lunarYearly" || "nth" in rule) {
+    return undefined;
+  }
+
+  if (rule.freq === "weekly") {
+    return { ...rule, weekdays: rule.weekdays.map((day) => PREV_WEEKDAY[day]).toSorted((a, b) => a - b) };
+  }
+
+  // Day before the 1st of every month is the previous month's last day (monthly day 31 clamps to month-end).
+  if (rule.freq === "monthly") {
+    return rule.day === 1 ? { ...rule, day: 31 } : rule.day <= 28 ? { ...rule, day: rule.day - 1 } : undefined;
+  }
+
+  // March 1's previous day varies by leap year (Feb 28 vs 29); Feb 29 only occurs on leap years.
+  if ((rule.month === 3 && rule.day === 1) || (rule.month === 2 && rule.day >= 29)) {
+    return undefined;
+  }
+
+  if (rule.day > 1) {
+    return { ...rule, day: rule.day - 1 };
+  }
+
+  const prevMonth = rule.month === 1 ? 12 : rule.month - 1;
+
+  return { ...rule, month: prevMonth, day: daysInMonth(2026, prevMonth) };
 }
 
 /**

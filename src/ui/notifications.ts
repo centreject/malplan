@@ -62,6 +62,7 @@ function saveSent(sent: Set<string>, today: string): void {
 /** Fires reminders as the clock passes them. Checks once per minute via `now`. */
 export function useReminders(items: Item[], now: Now, settings: NotificationSettings): void {
   const last = useRef<Now | undefined>(undefined);
+  const seenItems = useRef<Set<Item> | undefined>(undefined);
 
   useEffect(() => {
     const previous = last.current;
@@ -69,14 +70,22 @@ export function useReminders(items: Item[], now: Now, settings: NotificationSett
     last.current = now;
 
     if (!settings.enabled) {
+      seenItems.current = new Set(items);
+
       return;
     }
 
+    const known = seenItems.current;
+
+    seenItems.current = new Set(items);
+
+    // Items added or synced since the last check (e.g. 5-minute tray refresh) still remind if inside their lead window.
+    const fresh = known === undefined ? undefined : new Set(items.flatMap((item) => (known.has(item) ? [] : [item.id])));
     // After a same-day gap (sleep), dueReminders skips items that already started, so the gap never replays as a
     // burst of stale reminders.
     const from = checkFrom(previous, now.today, now.minutes);
     const sent = loadSent();
-    const due = dueReminders(items, now.today, from, now.minutes, settings.lead).filter((r) => !sent.has(r.key));
+    const due = dueReminders(items, now.today, from, now.minutes, settings.lead, fresh).filter((r) => !sent.has(r.key));
 
     for (const reminder of due) {
       notify(reminder.title, reminder.body);

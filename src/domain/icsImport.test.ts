@@ -268,5 +268,10 @@ describe("malplan's own time on round-trip (review 2026-12-10)", () => {
     expect(timeOf(...noon, "X-MALPLAN-TIME:undecided")).toEqual(hour);
     expect(timeOf(...noon, "X-MALPLAN-TIME:24h")).toEqual(hour);
     expect(timeOf("DTSTART;VALUE=DATE:20261118", "X-MALPLAN-TIME:noend")).toEqual({ kind: "anytime" });
+    // Day span must also match: a 0-minute or DTEND-less event is not 24h, and a 25-hour event is not a 1-hour slot/noend.
+    expect(timeOf("DTSTART:20261118T100000", "DTEND:20261118T100000", "X-MALPLAN-TIME:24h")).toEqual({ kind: "exact", start: { hour: 10, minute: 0 } });
+    expect(timeOf("DTSTART:20261118T100000", "X-MALPLAN-TIME:24h")).toEqual({ kind: "exact", start: { hour: 10, minute: 0 } });
+    expect(timeOf("DTSTART:20261118T120000", "DTEND:20261119T130000", "RRULE:FREQ=WEEKLY", "X-MALPLAN-TIME:noend")).toEqual(hour);
+    expect(timeOf("DTSTART:20261118T120000", "DTEND:20261119T130000", "RRULE:FREQ=WEEKLY", "X-MALPLAN-TIME:lunch")).toEqual(hour);
   });
 });

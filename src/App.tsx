@@ -7,7 +7,7 @@ import { REPEAT_DATE_REFUSAL, applyEditCommand, type EditResult } from "./domain
 import { revertChange } from "./domain/undo";
 import { applyEditReply, buildEditPrompt } from "./llm/edit";
 import { buildPrompt, guardExtraction, parseExtraction, type Extraction } from "./llm/extract";
-import { UNREADABLE_REPLY, aiFailureNote } from "./llm/aiNote";
+import { UNREADABLE_REPLY, aiFailureNote, commandFailureNote } from "./llm/aiNote";
 import { localServer, warmUpLocal } from "./llm/localServer";
 import { loadLlmKeys, saveLlmSettings, withKeys } from "./llm/llmKeys";
 import { complete, loadLlmSettings } from "./llm/providers";
@@ -301,12 +301,12 @@ export default function App() {
 
       try {
         result = applyEditReply(card, await complete(llm, buildEditPrompt(card, text, categories)), categories, text);
-      } catch {
+      } catch (error) {
         if (commandRun.current !== run) {
           return;
         }
 
-        setCommandNote("AI에 연결하지 못했습니다. 규칙으로 읽는 요청은 됩니다. 예: 3시로 바꿔, 하루 미뤄, 장소는 강남역으로");
+        setCommandNote(commandFailureNote(error instanceof Error ? error : String(error), llm.provider, localServer?.status()));
 
         return;
       }

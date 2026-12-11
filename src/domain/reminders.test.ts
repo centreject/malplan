@@ -121,9 +121,33 @@ test("an item added in the minute its reminder is due still fires", () => {
   expect(dueReminders([meeting], today, from, at(14), 10).map((r) => r.key)).toEqual(["meeting@850-10@2026-10-08"]);
 });
 
-test("the check starts from the current minute on start and on a new day", () => {
+test("the check starts from the current minute on start or multi-day gaps, and preserves yesterday's offset across midnight", () => {
   expect(checkFrom(undefined, today, at(9))).toBe(at(8, 59));
-  expect(checkFrom({ today: "2026-10-07", minutes: at(23, 59) }, today, at(0, 1))).toBe(at(0, 0));
+  expect(checkFrom({ today: "2026-10-06", minutes: at(23, 59) }, today, at(0, 1))).toBe(at(0, 0));
+  expect(checkFrom({ today: "2026-10-07", minutes: at(23, 59) }, today, at(0, 1))).toBe(-2);
+});
+
+test("crossing midnight with a delayed tick still fires 00:00 and late-evening reminders for items not yet started", () => {
+  const afterMidnight = item("ten", { time: { kind: "exact", start: { hour: 0, minute: 10 } } });
+  const fivePast = item("five", { time: { kind: "exact", start: { hour: 0, minute: 5 } } });
+  const alreadyStarted = item("midnight", { time: { kind: "exact", start: { hour: 0, minute: 0 } }, remindMinutes: 0 });
+  const from = checkFrom({ today: "2026-10-07", minutes: at(23, 50) }, today, at(0, 1));
+
+  expect(dueReminders([afterMidnight, fivePast, alreadyStarted], today, from, at(0, 1), 10).map((r) => [r.title, r.body])).toEqual([
+    ["ten", "0:10 (9분 후)"],
+    ["five", "0:05 (4분 후)"],
+  ]);
+});
+
+test("freshly added or synced items inside their lead window still remind until they start", () => {
+  const synced = item("synced", { time: { kind: "exact", start: { hour: 14, minute: 0 } } });
+  const started = item("started", { time: { kind: "exact", start: { hour: 13, minute: 50 } } });
+  const older = item("older", { time: { kind: "exact", start: { hour: 14, minute: 0 } } });
+  const fresh = new Set(["synced", "started"]);
+
+  expect(dueReminders([synced, started, older], today, at(13, 53), at(13, 54), 10, fresh)).toEqual([
+    { key: "synced@840-10@2026-10-08", title: "synced", body: "14:00 (6분 후)" },
+  ]);
 });
 
 test("a slot honours its own setting: none, or a lead before the slot starts", () => {

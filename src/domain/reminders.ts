@@ -17,11 +17,24 @@ const UNDECIDED_SUMMARY_UNTIL = 12 * 60;
 
 /**
  * Where the next check starts (exclusive), given the last check. The minute last checked is checked again: an item
- * added or a setting changed within that minute would otherwise miss a reminder due in it. The caller drops what it
- * already sent. On start or a new day, only the current minute.
+ * added or a setting changed within that minute would otherwise miss a reminder due in it. Crossing midnight from
+ * yesterday keeps negative offsets relative to `today` so 00:00 and late-evening reminders are never skipped.
+ * On start or after a multi-day gap, only the current minute.
  */
 export function checkFrom(previous: { today: IsoDate; minutes: number } | undefined, today: IsoDate, minutes: number): number {
-  return (previous?.today === today ? previous.minutes : minutes) - 1;
+  if (previous === undefined) {
+    return minutes - 1;
+  }
+
+  if (previous.today === today) {
+    return previous.minutes - 1;
+  }
+
+  if (previous.today === addDays(today, -1)) {
+    return previous.minutes - DAY - 1;
+  }
+
+  return minutes - 1;
 }
 
 /**
@@ -39,8 +52,11 @@ export function dueReminders(
   fromMinutes: number,
   toMinutes: number,
   defaultLead: number,
+  fresh?: ReadonlySet<string>,
 ): Reminder[] {
-  const inWindow = (minute: number) => minute > fromMinutes && minute <= toMinutes;
+  // Newly added or synced items (`fresh`) still fire if their lead time already passed before the item arrived,
+  // as long as the item itself has not started yet (caller deduplicates via `sent`).
+  const inWindow = (minute: number, id: string) => (fresh?.has(id) === true || minute > fromMinutes) && minute <= toMinutes;
   const reminders: Reminder[] = [];
 
   for (const offset of [0, 1]) {
@@ -57,7 +73,7 @@ export function dueReminders(
         const lead = item.remindMinutes ?? defaultLead;
         const start = offset * DAY + minutesOf(time.start);
 
-        if (lead !== NO_REMINDER && inWindow(start - lead) && start >= toMinutes) {
+        if (lead !== NO_REMINDER && inWindow(start - lead, item.id) && start >= toMinutes) {
           const where = item.place === undefined ? "" : ` · ${item.place}`;
 
           reminders.push({
@@ -72,7 +88,7 @@ export function dueReminders(
         const start = offset * DAY + minutesOf(SLOT_START[time.slot]);
         const leadKey = lead === 0 ? "" : `-${lead}`;
 
-        if (lead !== NO_REMINDER && inWindow(start - lead) && start >= toMinutes) {
+        if (lead !== NO_REMINDER && inWindow(start - lead, item.id) && start >= toMinutes) {
           // At the slot: the place, as before. Ahead of it, when, as for a set time: "하루 전" must say it is tomorrow.
           const body = lead === 0 ? item.place ?? "" : `${formatClock(SLOT_START[time.slot])}${item.place === undefined ? "" : ` · ${item.place}`} (${leadLabel(start - toMinutes)})`;
 
