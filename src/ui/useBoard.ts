@@ -233,6 +233,7 @@ export function useBoard(seed: () => Board) {
 
       store.current = target;
       backend.current = opened;
+
       // Edits made before the store was ready go out first, and seeding runs in the same queue so a concurrent
       // update() never interleaves with seed().
       const prepared = queue.current.then(async () => {
