@@ -56,8 +56,8 @@ const BARE_WEEKDAY = "[일월화수목금토](?=[,\\s·]|$)";
 
 const WEEKDAY_TOKEN = "[일월화수목금토](?:요일)?(?=[,\\s·]|$)";
 
-// After a full "월요일", a space-separated bare single syllable ("일 정리", "목 스트레칭") is part of the title, not another weekday.
-const WEEKDAY_LIST = `(?:${FULL_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${FULL_WEEKDAY})*|${BARE_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${WEEKDAY_TOKEN})*)`;
+// After a full "월요일", a lone bare syllable ("일 정리", "목 스트레칭") is part of the title; two or more weekdays ("수 금") are not.
+const WEEKDAY_LIST = `(?:${FULL_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${FULL_WEEKDAY}|(?:\\s+${WEEKDAY_TOKEN}){2,})*|${BARE_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${WEEKDAY_TOKEN})*)`;
 
 /** Mutable cursor over the text: each successful match is cut out of `rest`. */
 class Scanner {
@@ -357,7 +357,7 @@ function takeRecurrence(scanner: Scanner, today: IsoDate): ParsedDate | undefine
 function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   const start = today;
 
-  if (scanner.take(/(?<![가-힣])매일(?=$|[\s\d,.!?~]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:에|에는|에도|엔|부터|까지)(?=$|[\s,.!?~]))/) !== undefined) {
+  if (scanner.take(/(?<![가-힣])매일(?:\s*매일|마다|같이)?(?=$|[\s\d,.!?~]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:에|에는|에도|엔|부터|까지)(?=$|[\s,.!?~]))/) !== undefined) {
     return { freq: "daily", start };
   }
 
@@ -1448,11 +1448,14 @@ const CLOCK = `(?<![A-Za-z\\d])(\\d{1,2})${SI}(?:\\s*(\\d{1,2})분|\\s*(반))?`;
 /** The start of a range may drop 시: "3~5시". */
 const RANGE_START = `(?<![A-Za-z\\d])(\\d{1,2})(?:${SI}(?:\\s*(\\d{1,2})분|\\s*(반))?)?`;
 
+/** "3시 회의 후" before "30분 뒤": the 30 minutes may count from that event, so they are not read as from now. */
+const AFTER_TIMED_EVENT = /(?:\d\s*시(?!간)|\d:\d{2}).*(?<!오)(?:후|뒤)/;
+
 /** "10분 후", "2시간 반 뒤", "1시간 30분 있다가": counted from now. "3일 후" is a date and is read elsewhere. */
 function takeRelativeTime(scanner: Scanner, nowMinutes: number): { time: ParsedTime; days: number } | undefined {
   const found = scanner.take(
     /(?<!\d|\d\s*시\s*)(?:(\d{1,2})\s*시간\s*(반\s*)?)?(?:(\d{1,3})\s*분\s*)?(?:후|뒤|있다가)(?:에)?(?![가-힣])/,
-    (m) => m[1] !== undefined || m[3] !== undefined,
+    (m) => (m[1] !== undefined || m[3] !== undefined) && !AFTER_TIMED_EVENT.test(m.input.slice(0, m.index)),
   );
 
   if (found === undefined) {

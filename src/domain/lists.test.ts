@@ -167,7 +167,8 @@ describe("review fixes (2026-12-15)", () => {
 
     const sections = taskSections([empty, allSkipped], today);
 
-    expect(sections.done).toEqual([]);
+    // Nothing is left to do, so they stay reachable under 완료, with no date to tick.
+    expect(sections.done).toEqual([{ item: empty, date: undefined }, { item: allSkipped, date: undefined }]);
     expect(sections.overdue).toEqual([]);
   });
 });

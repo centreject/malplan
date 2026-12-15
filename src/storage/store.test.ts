@@ -941,3 +941,24 @@ class CountingWrites extends MemoryBackend {
     return super.write(name, content);
   }
 }
+
+test("a folder whose categories were all deleted is not new: the defaults are not seeded again", async () => {
+  const folder = new MemoryBackend();
+  let now = 50_000;
+  const a = new SyncStore(folder, "A", () => ++now);
+
+  await a.load();
+  await a.set("item", "early", "title", "먼저 적은 일정");
+  expect(a.isUnused("category")).toBe(true);
+
+  await a.seed([{ entity: "category", id: "work", field: "name", value: "회사" }]);
+  expect(a.isUnused("category")).toBe(false);
+
+  await a.remove("category", "work");
+
+  const restarted = new SyncStore(folder, "A", () => ++now);
+
+  await restarted.load();
+  expect(restarted.entities().category).toEqual([]);
+  expect(restarted.isUnused("category")).toBe(false);
+});

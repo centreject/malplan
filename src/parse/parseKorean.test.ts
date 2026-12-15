@@ -1160,3 +1160,34 @@ describe("review fixes (2026-12-15)", () => {
     });
   });
 });
+
+describe("PR #21 review (2026-12-15)", () => {
+  const daily = { kind: "recurring", rule: { freq: "daily", start: today } };
+
+  test.each([
+    ["매일매일 운동", "운동"],
+    ["매일 매일 운동", "운동"],
+    ["매일마다 약 먹기", "약 먹기"],
+    ["매일같이 일기 쓰기", "일기 쓰기"],
+  ])("%s repeats daily, with the whole word out of the title", (text, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date: daily, rest, flags: [] });
+  });
+
+  test.each([
+    ["매주 월요일 수 금 헬스", [1, 3, 5], "헬스"],
+    ["매주 월요일 목 금요일 헬스", [1, 4, 5], "헬스"],
+    ["매주 월요일 일 정리", [1], "일 정리"],
+    ["매주 월요일 목 스트레칭", [1], "목 스트레칭"],
+  ])("%s: two or more bare weekdays after a full one are weekdays, a single one is the title", (text, weekdays, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: { kind: "recurring", rule: { weekdays } }, rest });
+  });
+
+  test("30분 뒤 after an event with its own clock counts from neither: the clock and the words stay", () => {
+    expect(parseKorean("3시 회의 후 30분 뒤 전화", today, 10 * 60)).toEqual({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+      rest: "회의 후 30분 뒤 전화",
+      flags: ["assumedPm"],
+    });
+    expect(parseKorean("30분 뒤 전화", today, 10 * 60)).toMatchObject({ time: { kind: "exact", start: { hour: 10, minute: 30 } }, rest: "전화" });
+  });
+});

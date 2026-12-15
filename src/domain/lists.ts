@@ -146,12 +146,9 @@ export function taskSections(items: Item[], today: IsoDate): TaskSections {
       } else if (!reachesEnd(item.when.rule, today)) {
         // An endless (or beyond-lookahead) recurring task never finishes: keep it upcoming.
         sections.upcoming.push({ item, date: undefined });
-      } else if (item.done.length > 0) {
-        const last = lastDate(item);
-
-        if (last !== undefined) {
-          sections.done.push({ item, date: last });
-        }
+      } else {
+        // Over, even with every occurrence skipped (no date then): it must stay reachable from the list.
+        sections.done.push({ item, date: lastDate(item) });
       }
     }
   }
