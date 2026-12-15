@@ -1128,7 +1128,7 @@ describe("review fixes (2026-12-15)", () => {
     });
     expect(parseKorean("매일유업 면접", today).date).toBeUndefined();
     expect(parseKorean("경매일 확인", today).date).toBeUndefined();
-    expect(parseKorean("105일마다 점검", today)).toMatchObject({ date: undefined, flags: ["checkDate"] });
+    expect(parseKorean("105일마다 점검", today)).toEqual({ flags: ["checkDate"], rest: "105일마다 점검" });
   });
 
   test("spoken corrections preserve the date when only time or subject changes", () => {
@@ -1140,7 +1140,7 @@ describe("review fixes (2026-12-15)", () => {
     expect(parseKorean("금요일 김대리 아니고 박대리랑 저녁", today)).toMatchObject({
       date: single("2026-10-09"),
       time: { kind: "slot", slot: "dinner" },
-      rest: "박대리랑 저녁",
+      rest: "박대리랑",
     });
   });
 
