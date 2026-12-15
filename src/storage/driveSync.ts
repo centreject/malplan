@@ -2,7 +2,7 @@
 // copies its sync files to and from the Drive appDataFolder. Merging is the store's job, as for any synced folder.
 import * as v from "valibot";
 import { parseLog, parseSnapshot, type Change } from "./schema";
-import { isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, type Backend } from "./store";
+import { assertValidSnapshot, isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, sameSnapshot, type Backend } from "./store";
 
 /** A file in the Drive appDataFolder. `md5` changes whenever its content does. */
 export type RemoteFile = { id: string; name: string; md5: string };
@@ -112,9 +112,10 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
 
   const snapshotFile = remote.get("snapshot.json");
   const snapshotRecorded = synced["snapshot.json"];
-  const snapshotLast = snapshotRecorded?.id !== undefined && snapshotFile !== undefined && snapshotRecorded.id !== snapshotFile.id ? undefined : snapshotRecorded;
+  const snapshotLast = snapshotFile === undefined || (snapshotRecorded?.id !== undefined && snapshotRecorded.id !== snapshotFile.id) ? undefined : snapshotRecorded;
   const snapshotHash = snapshotText === undefined ? undefined : await hash(snapshotText);
   const snapshotOnDrive = snapshotFile !== undefined && snapshotHash !== undefined && snapshotHash === snapshotLast?.local && snapshotFile.md5 === snapshotLast?.remote;
+  let snapshotSynced = snapshotOnDrive;
 
   const names = new Set([...(await local.list()).filter(isOwnSyncFile), ...remote.keys()]);
 
@@ -124,24 +125,53 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
     const localHash = text === undefined ? undefined : await hash(text);
     const file = remote.get(name);
     const recorded = synced[name];
-    // Recorded for another Drive file of this name (two first uploads at once, and the other is listed first): it says
-    // nothing about the one in use, so the file is compared from scratch and merged, not overwritten by either copy.
-    const last = recorded?.id !== undefined && file !== undefined && recorded.id !== file.id ? undefined : recorded;
+    // Recorded for another Drive file of this name, or a file no longer on Drive: compare from scratch so missing
+    // Drive files are re-uploaded and diverged copies are merged rather than overwritten.
+    const last = file === undefined || (recorded?.id !== undefined && recorded.id !== file.id) ? undefined : recorded;
     const localChanged = localHash !== undefined && localHash !== last?.local;
     const remoteChanged = file !== undefined && file.md5 !== last?.remote;
     const ours = name === logName(device) || name === "snapshot.json";
 
-    // Without a watermark (a folder switch, a reconnect), Drive's snapshot is merged even where this folder has none:
-    // its watermarks come from another history and would hide the lines only this folder held.
-    if (name === "snapshot.json" && remoteChanged && file !== undefined && (localChanged || (last === undefined && localOnly.length > 0))) {
-      const merged = mergeSnapshots(text, await drive.download(file.id), localOnly);
+    if (name === "snapshot.json") {
+      if (remoteChanged && file !== undefined) {
+        const remoteText = await drive.download(file.id);
+        const remoteSnap = assertValidSnapshot(remoteText);
 
-      await local.write(name, merged);
+        if (text !== undefined || (last === undefined && localOnly.length > 0)) {
+          const merged = mergeSnapshots(text, remoteText, localOnly);
+          const mergedSnap = parseSnapshot(merged).snapshot;
 
-      const sent = await drive.update(file.id, merged);
+          if (!sameSnapshot(mergedSnap, remoteSnap)) {
+            await local.write(name, merged);
 
-      next[name] = { local: await hash(merged), remote: sent.md5, id: sent.id };
-      pushed.push(name);
+            const sent = await drive.update(file.id, merged);
+
+            next[name] = { local: await hash(merged), remote: sent.md5, id: sent.id };
+            pushed.push(name);
+          } else {
+            if (text !== remoteText) {
+              await local.write(name, remoteText);
+              pulled.push(name);
+            }
+
+            next[name] = { local: await hash(remoteText), remote: file.md5, id: file.id };
+          }
+        } else {
+          await local.write(name, remoteText);
+          next[name] = { local: await hash(remoteText), remote: file.md5, id: file.id };
+          pulled.push(name);
+        }
+
+        snapshotSynced = true;
+      } else if (localChanged && text !== undefined && localHash !== undefined) {
+        assertValidSnapshot(text);
+
+        const sent = file === undefined ? await drive.create(name, text) : await drive.update(file.id, text);
+
+        next[name] = { local: localHash, remote: sent.md5, id: sent.id };
+        pushed.push(name);
+        snapshotSynced = true;
+      }
     } else if (name === logName(device) && last === undefined && localChanged && file !== undefined && text !== undefined) {
       // No prior sync watermark (folder switch, reconnect, cleared localStorage): merge with Drive's existing log
       // for this device instead of overwriting uncompacted history with a fresh seed log.
@@ -197,22 +227,36 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
     } else if (remoteChanged && file !== undefined) {
       const received = await drive.download(file.id);
 
-      await local.write(name, received);
-      next[name] = { local: await hash(received), remote: file.md5, id: file.id };
-      pulled.push(name);
+      if (name.startsWith("log-mcp-")) {
+        // Never rewrite an MCP log: this PC's MCP server may append while the download is in flight.
+        const toLocal = newLines(received, text ?? "", folded);
+
+        if (toLocal !== "") {
+          await local.append(name, toLocal);
+          pulled.push(name);
+        }
+
+        next[name] = { local: await hash(appended(text ?? "", toLocal)), remote: file.md5, id: file.id };
+      } else {
+        await local.write(name, received);
+        next[name] = { local: await hash(received), remote: file.md5, id: file.id };
+        pulled.push(name);
+      }
     }
   }
 
-  for (const prune of pendingPrunes) {
-    const sent = await drive.update(prune.id, prune.content);
-    const entry = next[prune.name];
+  if (snapshotSynced) {
+    for (const prune of pendingPrunes) {
+      const sent = await drive.update(prune.id, prune.content);
+      const entry = next[prune.name];
 
-    if (entry !== undefined) {
-      next[prune.name] = { ...entry, remote: sent.md5 };
-    }
+      if (entry !== undefined) {
+        next[prune.name] = { ...entry, remote: sent.md5 };
+      }
 
-    if (!pushed.includes(prune.name)) {
-      pushed.push(prune.name);
+      if (!pushed.includes(prune.name)) {
+        pushed.push(prune.name);
+      }
     }
   }
 

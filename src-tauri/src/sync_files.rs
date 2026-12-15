@@ -4,6 +4,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use tauri::{AppHandle, Manager};
@@ -93,18 +94,28 @@ pub fn sync_read(dir: String, name: String) -> Result<Option<String>, String> {
     }
 }
 
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Write via a temp file and rename, so readers never see a half-written file. The temp file is on disk before
 /// the rename: a crash right after must not leave an empty file in place of the old one.
 #[tauri::command(async)]
 pub fn sync_write(dir: String, name: String, content: String) -> Result<(), String> {
     let target = file_path(&dir, &name)?;
-    let temp = file_path(&dir, &format!("{name}.tmp"))?;
-    let mut file = fs::File::create(&temp).map_err(text_error)?;
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp = file_path(&dir, &format!("{name}.{}.{seq}.tmp", std::process::id()))?;
+    let write_and_rename = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&temp)?;
 
-    file.write_all(content.as_bytes()).map_err(text_error)?;
-    file.sync_data().map_err(text_error)?;
-    drop(file);
-    fs::rename(&temp, &target).map_err(text_error)
+        file.write_all(content.as_bytes())?;
+        file.sync_data()?;
+        drop(file);
+        fs::rename(&temp, &target)
+    };
+
+    write_and_rename().map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        error.to_string()
+    })
 }
 
 /// Append one line. If an earlier append was cut short (no trailing newline), start on a fresh

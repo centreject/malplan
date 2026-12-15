@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { TOMBSTONE_KEEP_MS, TOMBSTONE_TTL_MS } from "./compact";
+import { parseLog } from "./schema";
 import { copyInto, MemoryBackend, Outbox, PRUNE_AFTER_MS, SyncStore } from "./store";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -833,6 +834,102 @@ test("a cloud copy holding folded lines does not make every load rewrite our log
   // Pruned once; the copy is never written, so its folded line is not a reason to write again.
   expect(folder.writes.filter((name) => name === "log-a.jsonl")).toHaveLength(1);
   expect(ids(a)).toEqual(["i1"]);
+});
+
+test("seed stays below DEFAULTS_BEFORE even after a real write so defaults never override real categories", async () => {
+  const local = new MemoryBackend();
+  const a = new SyncStore(local, "A", () => 50_000);
+
+  await a.load();
+  // A user edit flushes before initial seeding finishes (e.g. typed before load or pending outbox).
+  await a.set("item", "early", "title", "먼저 적은 일정");
+  await a.seed([{ entity: "category", id: "work", field: "name", value: "회사" }]);
+
+  const lines = parseLog((await local.read("log-A.jsonl")) ?? "").changes;
+
+  expect(lines.find((l) => l.id === "early")?.ts).toBe(50_000);
+  expect(lines.find((l) => l.id === "work")?.ts).toBeLessThan(1000);
+
+  // Subsequent real writes still advance monotonically above 50_000.
+  await a.set("item", "after", "title", "뒤에 적은 일정");
+  expect(await item(a, "after")).toEqual({ title: "뒤에 적은 일정" });
+
+  // Merging into a folder where "work" was renamed keeps the real rename.
+  const shared = new MemoryBackend();
+  const b = new SyncStore(shared, "B", () => 10_000);
+
+  await b.load();
+  await b.set("category", "work", "name", "직장");
+  await copyInto(local, shared);
+
+  const merged = new SyncStore(shared, "B", () => 60_000);
+
+  await merged.load();
+  expect(merged.entities().category.find((c) => c.id === "work")?.fields.name).toBe("직장");
+  expect(ids(merged)).toEqual(["after", "early"]);
+});
+
+test("compact and compactIfDue still account for active devices whose logs were pruned to empty", async () => {
+  const { backend, device, tick } = setup();
+  const a = await device("a", 1_000_000);
+  const b = await device("b", 1_000_000);
+
+  await a.set("item", "i1", "title", "초기");
+  await b.set("item", "i2", "title", "B 항목");
+  tick("a", DAY);
+  tick("b", DAY);
+  await a.compact();
+
+  // After 7 days, both prune their logs to empty; both remain active (< 30 days) via snapshot.seen.
+  tick("a", PRUNE_AFTER_MS + 1);
+  tick("b", PRUNE_AFTER_MS + 1);
+  await a.load();
+  await b.load();
+  expect(await backend.read("log-a.jsonl")).toBe("");
+  expect(await backend.read("log-b.jsonl")).toBe("");
+
+  // Device b writes many changes while device a's log is empty: a is still the designated compactor.
+  for (let i = 0; i < 6; i++) {
+    tick("b", 10);
+    await b.set("item", `b${i}`, "title", `B-${i}`);
+  }
+
+  expect(await b.compactIfDue(3)).toBe(false);
+
+  // Device a deletes i1 and compacts while b's log is empty (only in snapshot.seen): i1's fields must NOT be purged early.
+  await backend.write("log-b.jsonl", "");
+  await a.load();
+  tick("a", 10);
+  await a.remove("item", "i1");
+  tick("a", 10);
+  await a.compact();
+  expect(await backend.read("snapshot.json")).toContain("초기");
+});
+
+test("copyInto into a folder without a snapshot stamps a real compactedAt for vanish protection", async () => {
+  const from = new MemoryBackend();
+  const a = new SyncStore(from, "A", () => 1_000_000);
+
+  await a.load();
+  await a.set("item", "i1", "title", "병합 항목");
+
+  const to = new MemoryBackend();
+  const b = new SyncStore(to, "B", () => 1_000_000);
+
+  await b.load();
+  await b.set("item", "i2", "title", "기존 항목");
+  await copyInto(from, to, () => 2_000_000);
+
+  const reader = new SyncStore(to, "B", () => 2_000_000);
+
+  await reader.load();
+  expect(ids(reader)).toEqual(["i1", "i2"]);
+
+  // If snapshot.json transiently disappears, vanish protection keeps the merged item.
+  to.files.delete("snapshot.json");
+  await reader.refresh();
+  expect(ids(reader)).toEqual(["i1", "i2"]);
+  expect(reader.errors.join()).toContain("snapshot.json");
 });
 
 class CountingWrites extends MemoryBackend {

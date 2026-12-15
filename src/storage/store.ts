@@ -180,8 +180,29 @@ export class SyncStore {
   }
 
   /** First-run defaults (fixed ids such as the starter categories), dated so that they never override real data. */
-  seed(writes: readonly FieldWrite[]): Promise<void> {
-    return this.#append(writes, 1);
+  async seed(writes: readonly FieldWrite[]): Promise<void> {
+    if (writes.length === 0) return;
+
+    // Always dated below DEFAULTS_BEFORE (1..N) even if real writes ran first, so defaults never beat real edits
+    // or pass copyInto's `isReal` filter. Skip any low timestamps already used by this device.
+    const used = new Set((this.#logs.get(this.#deviceId) ?? []).map((c) => c.ts));
+    let ts = 0;
+
+    const changes = writes.map(({ entity, id, field, value }): Change => {
+      do {
+        ts += 1;
+      } while (used.has(ts));
+
+      return { ts, device: this.#deviceId, entity, id, field, value };
+    });
+
+    await this.#backend.append(logName(this.#deviceId), toLines(changes));
+    this.#lastTs = Math.max(this.#lastTs, ts);
+    this.#state = applyChanges(this.#state, changes);
+    const own = this.#logs.get(this.#deviceId);
+
+    if (own === undefined) this.#logs.set(this.#deviceId, changes);
+    else own.push(...changes);
   }
 
   async #append(writes: readonly FieldWrite[], now: number): Promise<void> {
@@ -216,7 +237,7 @@ export class SyncStore {
 
     if (this.#snapshotUnreadable) throw new Error(`${SNAPSHOT} is corrupt or missing; refusing to overwrite it`);
 
-    const known = [...new Set([...this.#logs.keys(), this.#deviceId])];
+    const known = [...new Set([...this.#logs.keys(), ...Object.keys(this.#snapshot.seen), this.#deviceId])];
     const result = compact(this.#snapshot, this.#logs, this.#now(), known);
 
     // Our own log is pruned by load(), past PRUNE_AFTER_MS, not here: see there.
@@ -233,7 +254,7 @@ export class SyncStore {
     const seen = new Map(Object.entries(this.#snapshot.seen));
     const lastWrite = (device: string) => (this.#logs.get(device) ?? []).reduce((latest, c) => Math.max(latest, c.ts), seen.get(device) ?? -Infinity);
     const active = (device: string) => device === this.#deviceId || lastWrite(device) > this.#now() - ACTIVE_WITHIN_MS;
-    const devices = [...new Set([...this.#logs.keys(), this.#deviceId])].filter(active).toSorted();
+    const devices = [...new Set([...this.#logs.keys(), ...Object.keys(this.#snapshot.seen), this.#deviceId])].filter(active).toSorted();
     // Entries already folded but kept for a while (PRUNE_AFTER_MS) are not pending.
     const pending = [...this.#logs.values()].flat().filter((c) => c.ts > (seen.get(c.device) ?? -Infinity)).length;
 
@@ -310,7 +331,7 @@ async function readLogs(backend: Backend, errors: string[], files = new Map<stri
  * source knew keeps the source's. First-run defaults are left out: their ids are fixed, so they would otherwise undo
  * the target's renames and bring back what it deleted.
  */
-export async function copyInto(from: Backend, to: Backend): Promise<void> {
+export async function copyInto(from: Backend, to: Backend, now: () => number = Date.now): Promise<void> {
   const errors: string[] = [];
   const sourceNames = (await from.list()).filter(isSyncFile);
   const targetNames = (await to.list()).filter(isSyncFile);
@@ -336,7 +357,9 @@ export async function copyInto(from: Backend, to: Backend): Promise<void> {
 
   const merged: Snapshot = {
     version: 1,
-    compactedAt: target.compactedAt,
+    // Keep the target's compaction time when it had one; otherwise stamp now so vanish-protection and the
+    // PRUNE_AFTER_MS grace window stay active for the snapshot-only data just written here.
+    compactedAt: target.compactedAt > 0 ? target.compactedAt : now(),
     seen: { ...Object.fromEntries(sourceOnly), ...target.seen },
     entities: [...folded.values()],
   };
@@ -396,6 +419,38 @@ export function mergeLogTexts(localText: string, remoteText: string): string {
   }
 
   return toLines([...byTs.values()].toSorted((a, b) => a.ts - b.ts));
+}
+
+/** Throws when `text` is not a valid snapshot, so a damaged copy is never uploaded or written over a good one. */
+export function assertValidSnapshot(text: string): Snapshot {
+  return checked(parseSnapshot(text));
+}
+
+/** Whether two parsed snapshots hold the exact same compaction point, watermarks and entity cells. */
+export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+  if (a.compactedAt !== b.compactedAt) return false;
+
+  const aSeen = Object.entries(a.seen);
+  const bSeen = new Map(Object.entries(b.seen));
+
+  if (aSeen.length !== bSeen.size || aSeen.some(([device, ts]) => bSeen.get(device) !== ts)) {
+    return false;
+  }
+
+  const aCells = applyChanges(emptyState, a.entities);
+  const bCells = applyChanges(emptyState, b.entities);
+
+  if (aCells.size !== bCells.size) return false;
+
+  for (const [key, change] of aCells) {
+    const other = bCells.get(key);
+
+    if (other === undefined || change.ts !== other.ts || change.device !== other.device || JSON.stringify(change.value) !== JSON.stringify(other.value)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function checked(parsed: ParsedSnapshot): Snapshot {

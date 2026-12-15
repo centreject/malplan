@@ -85,7 +85,13 @@ export function CategorySettings({ categories, tabs, onAdd, onRename, onRecolor,
                 aria-label="분류 이름"
                 autoComplete="off"
                 autoFocus={c.id === added}
-                onFocus={(event) => event.currentTarget.select()}
+                onFocus={(event) => {
+                  event.currentTarget.select();
+
+                  if (c.id === added) {
+                    setAdded(undefined);
+                  }
+                }}
                 onBlur={(event) => {
                   if (event.currentTarget.value.trim() === "") {
                     event.currentTarget.value = c.name;
