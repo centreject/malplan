@@ -147,3 +147,28 @@ test("음력 yearly repeats get their own group after the solar ones", () => {
 
   expect(groups.map((g) => g.label)).toEqual(["매년 12/25", "매년 음력 8/15"]);
 });
+
+describe("review fixes (2026-12-15)", () => {
+  test("a finite series with no remaining occurrence before until is listed as finished, not active", () => {
+    // Today is Sunday 2026-10-11; Wednesdays until Monday 2026-10-12 have no remaining occurrence.
+    const noMore = item("nomore", { when: rec({ start: S, freq: "weekly", weekdays: [3], until: "2026-10-12" }) });
+
+    expect(groupRecurring([noMore], today, 1)).toEqual([]);
+    expect(groupRecurring([noMore], today, 1, true).flatMap((g) => g.entries.map((e) => e.item.id))).toEqual(["nomore"]);
+  });
+
+  test("an uncompleted finite repeating task with zero real occurrences is not listed as done", () => {
+    const empty = item("empty", { when: rec({ start: "2026-10-05", freq: "weekly", weekdays: [3], until: "2026-10-06" }), done: [] });
+
+    const allSkipped = item("skipped", {
+      when: rec({ start: "2026-10-07", freq: "weekly", weekdays: [3], until: "2026-10-07", except: ["2026-10-07"] }),
+      done: [],
+    });
+
+    const sections = taskSections([empty, allSkipped], today);
+
+    // Nothing is left to do, so they stay reachable under 완료, with no date to tick.
+    expect(sections.done).toEqual([{ item: empty, date: undefined }, { item: allSkipped, date: undefined }]);
+    expect(sections.overdue).toEqual([]);
+  });
+});

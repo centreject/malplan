@@ -135,6 +135,7 @@ describe("splitInput", () => {
     expect(splitInput("매주 월, 수, 금 수영", today)).toEqual(["매주 월, 수, 금 수영"]);
     expect(splitInput("내일 치과, 약 챙기기", today)).toEqual(["내일 치과, 약 챙기기"]);
     expect(splitInput("10분 후 회의, 내일 3시 치과", today, 14 * 60)).toEqual(["10분 후 회의", "내일 3시 치과"]);
+    expect(splitInput("내일 3시 회의, 그리고 금요일 5시 회식", today)).toEqual(["내일 3시 회의", "금요일 5시 회식"]);
   });
 });
 

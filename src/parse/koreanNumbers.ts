@@ -37,7 +37,7 @@ function countValue(text: string): number {
 
 const PERIOD = "(?:오전|오후|새벽|아침|낮|점심|저녁|밤)";
 
-const AFTER_CLOCK = "(?=$|[\\s\\d,.~\\-]|반|에|부터|까지|쯤|정각|" + SINO + "\\s*분)";
+const AFTER_CLOCK = "(?=$|[\\s\\d,.~\\-]|반|에|부터|까지|쯤|경(?![가-힣])|정각|" + SINO + "\\s*분)";
 
 const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
   // 삼월 오일, 시월 십오일, 유월 3일: month words only when a day follows.
@@ -57,11 +57,11 @@ const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
     new RegExp(`(?<![가-힣])(${NATIVE_WORD})\\s*시간(?=\\s*(?:반\\s*)?(?:(?:\\d+|${SINO})\\s*분\\s*)?(?:뒤|후|있다가))`, "g"),
     (_, hours = "") => `${NATIVE.get(hours) ?? 0}시간`,
   ],
-  [new RegExp(`(?<![가-힣])(${SINO})\\s*분(?=\\s*(?:뒤|후|있다가))`, "g"), (_, minutes = "") => `${sinoValue(minutes)}분`],
+  [new RegExp(`(?:(?<![가-힣])|(?<=시간))(${SINO})\\s*분(?=\\s*(?:뒤|후|있다가))`, "g"), (_, minutes = "") => `${sinoValue(minutes)}분`],
   // 이틀 후, 보름 뒤, 일주일 후, 삼일 후, 한 달 뒤, 일 년 뒤.
-  // Not "하루 전날" ("the day before").
-  [/(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\s*(?:뒤|후|전(?!날)|있다가))/g, (word) => `${DAY_COUNT.get(word) ?? 0}일`],
-  [/일주일(?=\s*(?:뒤|후|전(?!날)|있다가))/g, () => "1주"],
+  // Not "하루 전날" ("the day before") nor compounds like "정월대보름 후에".
+  [/(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\s*(?:뒤|후|전(?!날)|있다가))/g, (word) => `${DAY_COUNT.get(word) ?? 0}일`],
+  [/(?<![가-힣])일주일(?=\s*(?:뒤|후|전(?!날)|있다가))/g, () => "1주"],
   // Sino digits must touch the unit ("삼일 후"); "이 일 후에" is "after this job". "일 년" is the one spaced form.
   [
     new RegExp(`(?<![가-힣])(?:(${NATIVE_WORD})\\s*|(${SINO})|(일)\\s+(?=년))(년|개월|달|주|일)(?=\\s*(?:(?:\\d+|${NATIVE_WORD}|${SINO})\\s*(?:년|개월|달|주|일)\\s*)*(?:뒤|후|전|있다가))`, "g"),

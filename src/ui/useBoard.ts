@@ -239,8 +239,9 @@ export function useBoard(seed: () => Board) {
       const prepared = queue.current.then(async () => {
         await flush(target);
 
-        // A folder with no categories stored is new, even if an item typed before the load was saved first.
-        if (target.entities().category.length === 0) {
+        // A folder that never held a category is new, even if an item typed before the load was saved first.
+        // One whose categories the user deleted is not: they stay deleted.
+        if (target.isUnused("category")) {
           await target.seed(boardWrites(EMPTY, seedRef.current()));
         }
       });

@@ -2,7 +2,7 @@
 // It opens the same sync folder as the app and appends only to its own log, so the app picks the
 // changes up on its next refresh. Usage: node malplan-mcp.mjs [--dir <sync folder>]
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -11,6 +11,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import * as v from "valibot";
 import { isRealDate, makeDate, type IsoDate } from "../domain/date";
 import { SyncStore, type Backend } from "../storage/store";
+import { takeTurn } from "./lock";
 import { addSchedule, completeTask, deleteSchedule, editSchedule, findSchedule, listSchedule, loadBoard, previewSchedule, uncompleteTask } from "./tools";
 
 /**
@@ -258,50 +259,8 @@ const LOCK = join(tmpdir(), `malplan-mcp-${createHash("sha256").update(lockKey(d
 /** A lock older than this was left by a process that died holding it. */
 const STALE_LOCK_MS = 30_000;
 
-async function onThisPcAtATime<T>(task: () => Promise<T>): Promise<T> {
-  const token = `${process.pid}:${randomUUID()}`;
-
-  for (let waited = 0; ; waited += 50) {
-    const handle = await open(LOCK, "wx").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "EEXIST") {
-        return undefined;
-      }
-
-      throw error;
-    });
-
-    if (handle !== undefined) {
-      try {
-        await handle.writeFile(token, "utf8");
-      } finally {
-        await handle.close();
-      }
-
-      break;
-    }
-
-    const held = await stat(LOCK).then((info) => Date.now() - info.mtimeMs, () => 0);
-
-    if (held > STALE_LOCK_MS) {
-      // Rename atomically before unlinking so two waiters racing on a stale lock never unlink the winner's new lock.
-      const stale = `${LOCK}.${randomUUID().slice(0, 8)}.stale`;
-
-      await rename(LOCK, stale).then(() => unlink(stale)).catch(() => undefined);
-    } else if (waited > STALE_LOCK_MS) {
-      throw new Error("다른 malplan 도구 호출이 끝나지 않았습니다. 잠시 뒤 다시 시도하세요.");
-    } else {
-      await new Promise((done) => setTimeout(done, 50));
-    }
-  }
-
-  try {
-    return await task();
-  } finally {
-    // Only remove the lock we still own: a stalled call must not delete another process's active lock.
-    if ((await readFile(LOCK, "utf8").catch(() => undefined)) === token) {
-      await unlink(LOCK).catch(() => undefined);
-    }
-  }
+function onThisPcAtATime<T>(task: () => Promise<T>): Promise<T> {
+  return takeTurn(LOCK, STALE_LOCK_MS, task);
 }
 
 /**

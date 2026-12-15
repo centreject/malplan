@@ -179,6 +179,11 @@ export class SyncStore {
     return this.#append(writes, this.#now());
   }
 
+  /** Whether this folder never held an `entity`, deleted ones included: only then is it new and gets the defaults. */
+  isUnused(entity: EntityKind): boolean {
+    return ![...this.#state.values()].some((change) => change.entity === entity);
+  }
+
   /** First-run defaults (fixed ids such as the starter categories), dated so that they never override real data. */
   async seed(writes: readonly FieldWrite[]): Promise<void> {
     if (writes.length === 0) return;

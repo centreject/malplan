@@ -91,7 +91,7 @@ export function splitInput(text: string, today: IsoDate, nowMinutes?: number): s
       return [];
     }
 
-    const pieces = part.split(/\s*,\s*|\s+그리고\s+/).map((piece) => piece.trim());
+    const pieces = part.split(/\s*,\s*(?:그리고\s+)?|\s+그리고\s+/).map((piece) => piece.trim());
 
     return pieces.length > 1 && pieces.every((piece) => ownsItem(piece, today, nowMinutes)) ? pieces : [part];
   });
