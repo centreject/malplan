@@ -1298,11 +1298,26 @@ ul {
   display: none;
   gap: 3px;
   min-width: 180px;
+  max-height: 260px;
+  overflow-y: auto;
   padding: 30px 8px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 16%, transparent);
+}
+
+.month-week .month-cell:last-child .month-full {
+  inset: -1px -1px auto auto;
+}
+
+.month-week:last-child .month-full {
+  inset: auto -1px -1px;
+  padding: 8px;
+}
+
+.month-week:last-child .month-cell:last-child .month-full {
+  inset: auto -1px -1px auto;
 }
 
 .month-cell.is-unfolded .month-full,
@@ -1530,7 +1545,7 @@ ul {
     border-radius: 6px;
   }
 
-  .month-item-title {
+  .month-items .month-item-title {
     display: none;
   }
 
@@ -1578,9 +1593,11 @@ ul {
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks: flip-inline;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   margin: 6px 0 0;
   min-width: 180px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: calc(var(--radius-pane) - 4px);
@@ -1728,6 +1745,22 @@ ul {
   grid-column: 2 / -1;
   padding: 0 11px;
   color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .cat-row {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+
+  .cat-row .cat-slots {
+    grid-column: 1 / -1;
+    order: 2;
+    flex-wrap: wrap;
+  }
+
+  .cat-row-fixed {
+    grid-column: 1 / -1;
+  }
 }
 
 .cat-add-button {
@@ -2329,12 +2362,6 @@ ul {
 }
 
 /* ───────── end Series scope ───────── */
-
-/* Settings "보기": hide finished tasks everywhere. */
-.hide-done .agenda-row.is-done,
-.hide-done li:has(> .is-done) {
-  display: none;
-}
 
 /* ───────── Top-bar actions + search dialog ───────── */
 
@@ -3038,8 +3065,10 @@ ul {
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks: flip-inline;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   width: 248px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   margin: 6px 0 0;
   padding: 10px 12px 12px;
   border: 1px solid var(--line);

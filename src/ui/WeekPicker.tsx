@@ -20,8 +20,9 @@ type ViewMonth = { year: number; month: number };
 /** The week pane's title as a button: the weeks of a month, a month at a time, like the month pane's picker. */
 export function WeekPicker({ label, first, today, start, onPick }: WeekPickerProps) {
   const popover = useRef<HTMLDivElement>(null);
-  // A week belongs to the month of its first day, so that month is where the picker opens.
-  const [view, setView] = useState<ViewMonth>(() => partsOf(first));
+  // A week belongs to the month of its week-start day (matching weekLabel), even in "하루씩" sliding mode.
+  const weekStart = weekStartOf(first, start);
+  const [view, setView] = useState<ViewMonth>(() => partsOf(weekStart));
   const thisWeek = weekStartOf(today, start);
 
   const step = (delta: number) => {
@@ -32,7 +33,7 @@ export function WeekPicker({ label, first, today, start, onPick }: WeekPickerPro
 
   return (
     <span className="month-picker week-picker">
-      <button type="button" className="month-picker-part" popoverTarget="week-picker" onClick={() => setView(partsOf(first))} aria-label={`${label}, 주 고르기`}>
+      <button type="button" className="month-picker-part" popoverTarget="week-picker" onClick={() => setView(partsOf(weekStart))} aria-label={`${label}, 주 고르기`}>
         {label}
       </button>
       {createPortal(

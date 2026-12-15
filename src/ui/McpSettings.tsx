@@ -5,12 +5,17 @@ import { defaultSyncDir } from "../storage/backends";
 
 type Paths = { server: string; dir: string };
 
+/** Windows CommandLineToArgvW treats a trailing `\"` as an escaped quote; double trailing backslashes inside quotes. */
+export function quoteCliPath(path: string): string {
+  return `"${path.replace(/\\+$/, (slashes) => slashes + slashes)}"`;
+}
+
 /** Each client's own config format, filled with this PC's paths. */
 function snippets({ server, dir }: Paths): [client: string, where: string, text: string][] {
   const json = JSON.stringify({ mcpServers: { malplan: { command: "node", args: [server, "--dir", dir] } } }, null, 2);
 
   return [
-    ["Claude Code", "터미널에서 한 번 실행", `claude mcp add malplan -- node "${server}" --dir "${dir}"`],
+    ["Claude Code", "터미널에서 한 번 실행", `claude mcp add malplan -- node ${quoteCliPath(server)} --dir ${quoteCliPath(dir)}`],
     ["Claude Desktop", "설정 → 개발자 → 구성 편집 (claude_desktop_config.json)", json],
     ["Gemini CLI", "~/.gemini/settings.json", json],
     ["Antigravity", "에이전트 패널 … → MCP 서버 → 원본 구성 보기 (mcp_config.json)", json],

@@ -18,6 +18,7 @@ type WeekPaneProps = {
   today: IsoDate;
   selected: IsoDate;
   items: Item[];
+  hideDone: boolean;
   categories: Category[];
   holidays: Map<IsoDate, string>;
   onSelect: (date: IsoDate) => void;
@@ -54,7 +55,8 @@ export function WeekPane(props: WeekPaneProps) {
       />
       <ol className="week-grid">
         {props.dates.map((date) => {
-          const occurrences = occurrencesOn(props.items, date);
+          const allOccurrences = occurrencesOn(props.items, date);
+          const occurrences = props.hideDone ? allOccurrences.filter((o) => !o.done) : allOccurrences;
           const holiday = props.holidays.get(date);
           const tone = holiday !== undefined || weekdayOf(date) === 0 ? "is-red" : weekdayOf(date) === 6 ? "is-blue" : "";
 

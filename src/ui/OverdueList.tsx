@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ItemMenu } from "./ContextMenu";
-import type { IsoDate } from "../domain/date";
+import { isRealDate, type IsoDate } from "../domain/date";
 import type { Category, Item } from "../domain/item";
 import { quickTargets } from "../domain/reschedule";
 import type { OverdueTask } from "../domain/schedule";
@@ -116,8 +116,14 @@ export function OverdueList({ overdue, today, categoryOf, onEdit, onToggle, onRe
                   날짜 선택…
                   <input
                     type="date"
+                    min={today}
+                    max="9999-12-31"
                     aria-label="옮길 날짜"
-                    onChange={(event) => setPicked(event.target.value >= today ? event.target.value : undefined)}
+                    onChange={(event) => {
+                      const value = event.target.value;
+
+                      setPicked(isRealDate(value) && value >= today ? value : undefined);
+                    }}
                   />
                 </label>
                 {picked !== undefined && (
