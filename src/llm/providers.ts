@@ -34,6 +34,17 @@ export const CLAUDE_MODELS = [
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5 (가장 저렴, 1회 약 $0.0002)" },
 ] as const;
 
+export type ClaudeModel = { id: string; name: string };
+
+/** Claude options for settings; keeps a stored legacy model id visible instead of silently showing another one. */
+export function claudeModelChoices(current: string): ClaudeModel[] {
+  const choices: ClaudeModel[] = [...CLAUDE_MODELS];
+
+  return current === "" || choices.some((m) => m.id === current)
+    ? choices
+    : [...choices, { id: current, name: `${current} (저장된 모델)` }];
+}
+
 const SettingsSchema = v.object({
   provider: v.optional(v.picklist(PROVIDERS.map((p) => p.id)), "local"),
   apiKey: v.optional(v.string(), ""),

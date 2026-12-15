@@ -14,6 +14,8 @@ type ListPageProps = {
   today: IsoDate;
   weekStart: Weekday;
   onEdit: (item: Item, date?: IsoDate) => void;
+  /** Opens the edit screen directly for the whole recurring series. */
+  onEditSeries: (item: Item) => void;
   onToggle: (item: Item, date: IsoDate | undefined) => void;
   onEndSeries: (item: Item) => void;
   onDelete: (item: Item) => void;
@@ -109,7 +111,7 @@ function TaskList({ items, categories, today, onEdit, onToggle }: ListPageProps)
   );
 }
 
-function RecurringList({ items, categories, today, weekStart, onEdit, onEndSeries, onDelete, onAddRecurring }: ListPageProps) {
+function RecurringList({ items, categories, today, weekStart, onEdit, onEditSeries, onEndSeries, onDelete, onAddRecurring }: ListPageProps) {
   const active = useMemo(() => groupRecurring(items, today, weekStart), [items, today, weekStart]);
   const ended = useMemo(() => groupRecurring(items, today, weekStart, true), [items, today, weekStart]);
   const openMenu = useContext(ItemMenu);
@@ -133,7 +135,7 @@ function RecurringList({ items, categories, today, weekStart, onEdit, onEndSerie
               </button>
               <CategoryTag category={categoryOf(item)} />
               <span className="row-actions">
-                <button type="button" className="icon-button" aria-label={`${item.title} 수정`} title="수정" onClick={() => onEdit(item)}>
+                <button type="button" className="icon-button" aria-label={`${item.title} 수정`} title="수정" onClick={() => onEditSeries(item)}>
                   <Pencil size={16} strokeWidth={2} />
                 </button>
                 {/* A series that starts after today has no "today" to end on: delete or edit it instead. */}

@@ -233,6 +233,8 @@ describe("saving from a board that is out of date", () => {
   });
 });
 
+const parseSingleItem = (item: Item) => parseBackup(JSON.stringify({ app: "malplan", items: [item], categories: [category], tabs: [allTab] }));
+
 describe("backup", () => {
   test("an exported backup reads back as the same board", () => {
     expect(parseBackup(backupJson(board, "2026-11-15T00:00:00.000Z"))).toEqual(board);
@@ -244,12 +246,37 @@ describe("backup", () => {
     expect([parseBackup("BEGIN:VCALENDAR"), parseBackup('{"items":[]}'), parseBackup(damaged)]).toEqual([undefined, undefined, undefined]);
   });
 
+  test("backups with impossible dates, clocks or recurrence bounds are refused", () => {
+    expect(parseSingleItem({ ...mailing, when: { kind: "single", date: "2026-02-31" } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, time: { kind: "exact", start: { hour: 25, minute: 0 } } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, time: { kind: "exact", start: { hour: 9, minute: 60 } } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, when: { kind: "recurring", rule: { freq: "daily", start: "2026-10-05", interval: 0 } } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, when: { kind: "recurring", rule: { freq: "weekly", weekdays: [], start: "2026-10-05" } } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, when: { kind: "recurring", rule: { freq: "lunarYearly", month: 13, day: 1, start: "2026-10-05" } } })).toBeUndefined();
+    expect(parseSingleItem({ ...mailing, when: { kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 31, start: "2026-10-05" } } })).toBeUndefined();
+  });
+
   test("restoring puts backup records back by id and keeps what the backup does not have", () => {
     const later: Item = { ...mailing, id: "later", title: "백업 뒤에 추가" };
     const school: Category = { id: "school", name: "학교", colorSlot: 2 };
     const current: Board = { items: [{ ...mailing, title: "바뀐 제목" }, later], categories: [school], tabs: [allTab] };
 
     expect(restoreBackup(current, board)).toEqual({ items: [mailing, later], categories: [school, category], tabs: [allTab, workTab] });
+  });
+
+  test("restoring moves items whose category is missing to 미분류", () => {
+    const orphan: Item = { ...mailing, id: "orphan", categoryId: "deleted" };
+    const backup: Board = { items: [orphan], categories: [], tabs: [allTab] };
+
+    const exact = restoreExactly(backup);
+
+    expect(exact.items[0]?.categoryId).toBe("uncategorized");
+    expect(exact.categories).toEqual([{ id: "uncategorized", name: "미분류", colorSlot: 0 }]);
+
+    const merged = restoreBackup({ items: [], categories: [category], tabs: [allTab] }, backup);
+
+    expect(merged.items[0]?.categoryId).toBe("uncategorized");
+    expect(merged.categories).toEqual([category, { id: "uncategorized", name: "미분류", colorSlot: 0 }]);
   });
 });
 

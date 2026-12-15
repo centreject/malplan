@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useUpdate } from "./update";
+import { useUpdate, type UpdateState } from "./update";
 
 /** The app stays open for days in the tray: look again this often. */
 const RECHECK_MS = 24 * 60 * 60_000;
@@ -11,9 +11,10 @@ const RECHECK_MS = 24 * 60 * 60_000;
 export function UpdateNotice() {
   const dialog = useRef<HTMLDialogElement>(null);
   const { state, find, install } = useUpdate();
-  /** The version answered with 나중에, or "failed" once a failed install was acknowledged. */
+  /** The version answered with 나중에. */
   const [dismissed, setDismissed] = useState<string>();
-  const [installing, setInstalling] = useState(false);
+  /** The failed install state already acknowledged with 닫기. */
+  const [acknowledged, setAcknowledged] = useState<UpdateState>();
 
   /** While the dialog is up (asking, downloading, reporting a failure) the daily check waits. */
   const showing = useRef(false);
@@ -31,7 +32,7 @@ export function UpdateNotice() {
   const show =
     (state.phase === "available" && dismissed !== state.update.version) ||
     state.phase === "installing" ||
-    (state.phase === "failed" && installing);
+    (state.phase === "failed" && state.action === "install" && acknowledged !== state);
 
   useEffect(() => {
     showing.current = show;
@@ -58,7 +59,7 @@ export function UpdateNotice() {
         if (state.phase === "available") {
           setDismissed(state.update.version);
         } else if (state.phase === "failed") {
-          setInstalling(false);
+          setAcknowledged(state);
         }
       }}
     >
@@ -74,14 +75,7 @@ export function UpdateNotice() {
             <button type="button" className="confirm-button" onClick={() => setDismissed(state.update.version)}>
               나중에
             </button>
-            <button
-              type="button"
-              className="confirm-button is-primary"
-              onClick={() => {
-                setInstalling(true);
-                void install(state.update);
-              }}
-            >
+            <button type="button" className="confirm-button is-primary" onClick={() => void install(state.update)}>
               지금 업데이트
             </button>
           </footer>
@@ -90,7 +84,7 @@ export function UpdateNotice() {
         <>
           <p role="alert">{state.message} 마이페이지 → 정보의 업데이트 확인으로 다시 시도할 수 있습니다.</p>
           <footer className="confirm-foot">
-            <button type="button" className="confirm-button is-primary" onClick={() => setInstalling(false)}>
+            <button type="button" className="confirm-button is-primary" onClick={() => setAcknowledged(state)}>
               닫기
             </button>
           </footer>

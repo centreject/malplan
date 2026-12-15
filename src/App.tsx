@@ -175,6 +175,8 @@ export default function App() {
     drafts: Draft[];
     editing: boolean;
     occurrence?: IsoDate | undefined;
+    /** The item as it stood when the editor opened, so saving writes only the fields this form changed. */
+    opened?: Item | undefined;
     /** The detail view this editor came from, to return to on 취소. */
     back?: { item: Item; date: IsoDate | undefined } | undefined;
     /** "말로 고치기": what the request changed, shown above the edit screen. */
@@ -269,11 +271,18 @@ export default function App() {
     setDetail(next);
   };
 
-  const openEditor = (item: Item, date?: IsoDate, edited?: EditResult) => {
+  const openEditor = (item: Item, date?: IsoDate, edited?: EditResult, fromDetail = false) => {
     const occurrence = item.when.kind === "recurring" ? date : undefined;
     const card = edited?.card ?? cardFromItem(item, now.today);
 
-    setConfirm({ drafts: [{ id: item.id, card }], editing: true, occurrence, back: { item, date }, changes: edited?.changes });
+    setConfirm({
+      drafts: [{ id: item.id, card }],
+      editing: true,
+      occurrence,
+      opened: item,
+      back: fromDetail ? { item, date } : undefined,
+      changes: edited?.changes,
+    });
   };
 
 
@@ -323,7 +332,7 @@ export default function App() {
     }
 
     showDetail(undefined);
-    openEditor(target.item, target.date, result);
+    openEditor(target.item, target.date, result, true);
   };
 
   const [undo, setUndo] = useState<{ label: string; before: Board; after: Board }>();
@@ -370,7 +379,7 @@ export default function App() {
       }),
     );
     const occurrence = confirm?.occurrence;
-    const opened = confirm?.editing === true ? confirm.back?.item : undefined;
+    const opened = confirm?.editing === true ? confirm.opened : undefined;
 
     act(confirm?.editing === true ? "수정했습니다" : `${drafts.length}개 추가했습니다`, (board) => {
       const result = commitCards(drafts, board.items, board.categories, () => crypto.randomUUID());
@@ -698,6 +707,7 @@ export default function App() {
             today={now.today}
             weekStart={display.weekStart}
             onEdit={openEdit}
+            onEditSeries={(item) => openEditor(item)}
             onToggle={toggleDone}
             onEndSeries={(target) => {
               act("반복을 끝냈습니다", (board) => ({
@@ -973,7 +983,7 @@ export default function App() {
           onClose={() => showDetail(undefined)}
           onEdit={() => {
             showDetail(undefined);
-            openEditor(liveDetail.item, liveDetail.date);
+            openEditor(liveDetail.item, liveDetail.date, undefined, true);
           }}
           onToggle={() => {
             showDetail(undefined);

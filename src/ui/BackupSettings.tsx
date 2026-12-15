@@ -46,7 +46,7 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
   const calendarPicker = useRef<HTMLInputElement>(null);
   /** A calendar file that was read and waits for the 가져오기 click. */
   const [calendar, setCalendar] = useState<{ name: string; items: Item[]; warnings: string[] }>();
-  const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState<{ text: string; warnings: string[] }>();
   const picker = useRef<HTMLInputElement>(null);
   /** A backup that was read and waits for the 복원 click: nothing changes on picking a file. */
   const [picked, setPicked] = useState<{ name: string; backup: Board }>();
@@ -57,9 +57,9 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
         ? await saveText(`malplan-backup-${today}.json`, backupJson(board, new Date().toISOString()), "application/json")
         : await saveText(`malplan-${today}.ics`, toIcs(board.items, utcStamp()), "text/calendar");
 
-      setMessage(saved ? "저장했습니다." : "");
+      setNotice(saved ? { text: "저장했습니다.", warnings: [] } : undefined);
     } catch (error) {
-      setMessage(`저장하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
+      setNotice({ text: `저장하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`, warnings: [] });
     }
   };
 
@@ -69,7 +69,7 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
   const restore = (backup: Board, mode: "merge" | "exact") => {
     onRestore(backup, mode);
     setPicked(undefined);
-    setMessage(mode === "exact" ? "백업 상태로 완전히 되돌렸습니다." : "복원했습니다.");
+    setNotice({ text: mode === "exact" ? "백업 상태로 완전히 되돌렸습니다." : "복원했습니다.", warnings: [] });
   };
 
   const pickCalendar = async (file: File | undefined) => {
@@ -81,7 +81,11 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
     const read = parseIcs(await file.text(), Intl.DateTimeFormat().resolvedOptions().timeZone, "");
 
     setCalendar(read.items.length === 0 ? undefined : { name: file.name, ...read });
-    setMessage(read.items.length === 0 ? `${file.name}: 가져올 일정이 없습니다. 바뀐 것은 없습니다.` : "");
+    setNotice(
+      read.items.length === 0
+        ? { text: `${file.name}: 가져올 일정이 없습니다. 바뀐 것은 없습니다.`, warnings: read.warnings }
+        : undefined,
+    );
   };
 
   const pick = async (file: File | undefined) => {
@@ -92,7 +96,11 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
     const backup = parseBackup(await file.text());
 
     setPicked(backup === undefined ? undefined : { name: file.name, backup });
-    setMessage(backup === undefined ? `${file.name}: malplan 백업 파일이 아니거나 손상되었습니다. 바뀐 것은 없습니다.` : "");
+    setNotice(
+      backup === undefined
+        ? { text: `${file.name}: malplan 백업 파일이 아니거나 손상되었습니다. 바뀐 것은 없습니다.`, warnings: [] }
+        : undefined,
+    );
   };
 
   return (
@@ -141,13 +149,7 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
           <p className="window-note" role="status">
             {calendar.name}: 일정 {calendar.items.length}개를 "가져옴" 분류로 넣습니다. 같은 파일을 다시 가져오면 겹치지 않고 바뀝니다.
           </p>
-          {calendar.warnings.length > 0 && (
-            <ul className="window-note">
-              {calendar.warnings.map((warning, index) => (
-                <li key={`${index}:${warning}`}>{warning}</li>
-              ))}
-            </ul>
-          )}
+          {calendar.warnings.length > 0 && <WarningList warnings={calendar.warnings} />}
           <div className="storage-actions">
             <button
               type="button"
@@ -155,7 +157,7 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
               onClick={() => {
                 onImport(calendar.items);
                 setCalendar(undefined);
-                setMessage(`일정 ${calendar.items.length}개를 가져왔습니다.`);
+                setNotice({ text: `일정 ${calendar.items.length}개를 가져왔습니다.`, warnings: [] });
               }}
             >
               가져오기
@@ -191,8 +193,23 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
           </div>
         </>
       )}
-      {message !== "" && <p className="window-note" role="status">{message}</p>}
+      {notice !== undefined && (
+        <>
+          <p className="window-note" role="status">{notice.text}</p>
+          {notice.warnings.length > 0 && <WarningList warnings={notice.warnings} />}
+        </>
+      )}
     </fieldset>
+  );
+}
+
+function WarningList({ warnings }: { warnings: string[] }) {
+  return (
+    <ul className="window-note">
+      {warnings.map((warning, index) => (
+        <li key={`${index}:${warning}`}>{warning}</li>
+      ))}
+    </ul>
   );
 }
 

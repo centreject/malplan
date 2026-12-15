@@ -4,6 +4,7 @@
 // ("done:2026-11-05"), so two devices ticking different days of a repeating task both count.
 import * as v from "valibot";
 import { UNCATEGORIZED_ID, addNamedCategory } from "../domain/categories";
+import { isRealDate } from "../domain/date";
 import type { Category, Item } from "../domain/item";
 import { ALL_TAB, ALL_TAB_ID, type CalendarTab } from "../domain/tabs";
 import type { Entities, EntityRecord } from "./merge";
@@ -36,27 +37,29 @@ function withDone(record: EntityRecord): EntityRecord {
   return { id: record.id, fields: { ...fields, done: doneOf(record.fields) } };
 }
 
-const IsoDateSchema = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/));
+const IsoDateSchema = v.pipe(v.string(), v.check(isRealDate));
 
 const WeekdaySchema = v.picklist([0, 1, 2, 3, 4, 5, 6]);
 
-const ClockSchema = v.object({ hour: v.number(), minute: v.number() });
+const intBetween = (min: number, max: number) => v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max));
+
+const ClockSchema = v.object({ hour: intBetween(0, 23), minute: intBetween(0, 59) });
 
 const RuleBase = {
   start: IsoDateSchema,
   until: v.exactOptional(IsoDateSchema),
-  interval: v.exactOptional(v.number()),
+  interval: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   except: v.exactOptional(v.array(IsoDateSchema)),
 };
 
 const RecurrenceSchema = v.union([
   v.object({ ...RuleBase, freq: v.literal("daily") }),
-  v.object({ ...RuleBase, freq: v.literal("weekly"), weekdays: v.array(WeekdaySchema) }),
-  v.object({ ...RuleBase, freq: v.literal("monthly"), day: v.number() }),
-  v.object({ ...RuleBase, freq: v.literal("monthly"), nth: v.number(), weekday: WeekdaySchema }),
-  v.object({ ...RuleBase, freq: v.literal("yearly"), month: v.number(), day: v.number() }),
+  v.object({ ...RuleBase, freq: v.literal("weekly"), weekdays: v.pipe(v.array(WeekdaySchema), v.minLength(1)) }),
+  v.object({ ...RuleBase, freq: v.literal("monthly"), day: intBetween(1, 31) }),
+  v.object({ ...RuleBase, freq: v.literal("monthly"), nth: v.picklist([1, 2, 3, 4, -1]), weekday: WeekdaySchema }),
+  v.object({ ...RuleBase, freq: v.literal("yearly"), month: intBetween(1, 12), day: intBetween(1, 31) }),
   // New in 0.2.25: an older app rejects it as unreadable (a warning) rather than showing it on solar dates.
-  v.object({ ...RuleBase, freq: v.literal("lunarYearly"), month: v.number(), day: v.number() }),
+  v.object({ ...RuleBase, freq: v.literal("lunarYearly"), month: intBetween(1, 12), day: intBetween(1, 30) }),
 ]);
 
 const ItemSchema = v.object({
@@ -134,9 +137,10 @@ export function parseBackup(text: string): Board | undefined {
  * what the backup does not have (added since) stays. Nothing is deleted, so a wrong file cannot empty the board.
  */
 export function restoreBackup(current: Board, backup: Board): Board {
+  const repaired = repairCategories(restoreById(current.items, backup.items), restoreById(current.categories, backup.categories));
+
   return {
-    items: restoreById(current.items, backup.items),
-    categories: restoreById(current.categories, backup.categories),
+    ...repaired,
     tabs: restoreById(current.tabs, backup.tabs),
   };
 }
@@ -183,7 +187,23 @@ function keepLocal(current: Item, update: Item): Item {
 
 /** "완전히 되돌리기": the board becomes the backup; whatever it does not hold is deleted. 전체 stays first. */
 export function restoreExactly(backup: Board): Board {
-  return { ...backup, tabs: [ALL_TAB, ...backup.tabs.filter((tab) => tab.id !== ALL_TAB_ID)] };
+  const repaired = repairCategories(backup.items, backup.categories);
+
+  return { ...repaired, tabs: [ALL_TAB, ...backup.tabs.filter((tab) => tab.id !== ALL_TAB_ID)] };
+}
+
+type RepairedItems = { items: Item[]; categories: Category[] };
+
+/** Any item whose category is missing shows under 미분류 (added once if needed). */
+function repairCategories(items: Item[], categories: Category[]): RepairedItems {
+  const known = new Set(categories.map((c) => c.id));
+  const fixed = items.map((item) => (known.has(item.categoryId) ? item : { ...item, categoryId: UNCATEGORIZED_ID }));
+  const orphaned = fixed.some((item) => item.categoryId === UNCATEGORIZED_ID) && !known.has(UNCATEGORIZED_ID);
+
+  return {
+    items: fixed,
+    categories: orphaned ? [...categories, { id: UNCATEGORIZED_ID, name: "미분류", colorSlot: 0 }] : categories,
+  };
 }
 
 function tabOf(id: string, name: string, categoryIds: string[] | undefined, colorSlot: number | undefined): CalendarTab {
@@ -342,18 +362,11 @@ export function boardFromEntities(entities: Entities): LoadedBoard {
     .toSorted((a, b) => a.order - b.order)
     .map(({ order: _order, ...category }): Category => category);
 
-  const known = new Set(categories.map((c) => c.id));
-
-  const items = parse("item", ItemSchema, entities.item.map(withDone)).map((item) =>
-    known.has(item.categoryId) ? item : { ...item, categoryId: UNCATEGORIZED_ID },
-  );
-
-  const orphaned = items.some((item) => item.categoryId === UNCATEGORIZED_ID) && !known.has(UNCATEGORIZED_ID);
+  const repaired = repairCategories(parse("item", ItemSchema, entities.item.map(withDone)), categories);
 
   return {
     board: {
-      items,
-      categories: orphaned ? [...categories, { id: UNCATEGORIZED_ID, name: "미분류", colorSlot: 0 }] : categories,
+      ...repaired,
       tabs: [ALL_TAB, ...tabs],
     },
     errors,
