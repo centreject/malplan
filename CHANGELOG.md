@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.33 (2026-12-15)
+
+- Sync: a damaged snapshot is never uploaded to Drive or written over a good one, and two PCs updating the snapshot at once merge it. A file missing on Drive is uploaded again. Compaction counts devices whose log is already pruned. The app and the MCP server no longer share a temp file name, and MCP servers on one PC take turns more safely.
+- Deleting every category keeps them deleted; the starter categories are only put into a folder that never had any.
+- Parser: ranges ending past midnight ("22시~2시", "오후 11시~1시", "밤 10시~6시") end in the morning. "지난주 월요일부터 금요일까지" ends last week. A year before a range or an end date ("2027년 1월 3일~5일", "내년 3월 31일까지 매주 월요일"), lunar ranges ("음력 3월 5일~7일"), "지난 15일", "세시경" and "금요일 3시가 아니라 4시" are read. A date or time after one that cannot be real ("13/40 문서 10/15 제출") is found.
+- Parser: "매일매일", "매일마다" and "매일같이" are daily, with the whole word taken out of the title; "매일우유" is no repeat. "매주 월요일 일 정리" is Mondays, titled "일 정리"; "매주 월요일 수 금" is still three days.
+- 말로 고치기: changing one time slot to another works, and a change of year shows the year.
+- Repeating items: deleting or editing "이후 전부" from the first occurrence leaves no empty series behind. A repeat with no occurrence left is listed as ended.
+- The edit button in the recurring list opens the edit screen directly. The update notice and the 정보 page share one state, so an update is never installed twice.
+- Backups with impossible dates or times are refused, and items whose category is missing go to 미분류. An .ics file with nothing to import says why lines were skipped.
+- Screens: hidden finished tasks no longer take up rows or "+n"; clicking the open tab keeps its filter; the year and month buttons switch the picker instead of closing it; pop-ups and category settings fit narrow windows; naming a new category no longer loses focus.
+- The global shortcut no longer reports a conflict with itself after a reload, and a conflicting one can be retried.
+- Settings keep showing a saved Claude model that is no longer offered.
+
 ## 0.2.32 (2026-12-11)
 
 0.2.31 was built but not published; this release includes it.
