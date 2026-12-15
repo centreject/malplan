@@ -159,6 +159,7 @@ describe("review fixes (2026-12-15)", () => {
 
   test("an uncompleted finite repeating task with zero real occurrences is not listed as done", () => {
     const empty = item("empty", { when: rec({ start: "2026-10-05", freq: "weekly", weekdays: [3], until: "2026-10-06" }), done: [] });
+
     const allSkipped = item("skipped", {
       when: rec({ start: "2026-10-07", freq: "weekly", weekdays: [3], until: "2026-10-07", except: ["2026-10-07"] }),
       done: [],
