@@ -34,13 +34,22 @@ export function WindowSettings() {
     saveAppSettings(next);
     void applyWindowBehaviour(next);
 
-    if (next.shortcut !== settings.shortcut || next.combo !== settings.combo) {
+    if (next.shortcut !== settings.shortcut || next.combo !== settings.combo || (next.shortcut && shortcutError !== null)) {
+      const previousCombo = settings.combo;
+      const previousShortcut = settings.shortcut;
+      const comboChanged = next.combo !== previousCombo;
+
       void applyShortcut(next.shortcut, next.combo).then(async (error) => {
-        // A combo another program holds is not kept: the old one is put back.
-        if (error !== null && next.combo !== settings.combo) {
-          setSettings(settings);
-          saveAppSettings(settings);
-          await applyShortcut(settings.shortcut, settings.combo);
+        // A combo another program holds is not kept: revert only the combo so concurrent tray/close toggles stay intact.
+        if (error !== null && comboChanged) {
+          setSettings((current) => {
+            const reverted = { ...current, combo: previousCombo };
+
+            saveAppSettings(reverted);
+
+            return reverted;
+          });
+          await applyShortcut(previousShortcut, previousCombo);
         }
 
         setShortcutError(error);

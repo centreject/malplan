@@ -78,6 +78,9 @@ async function registerShortcut(enabled: boolean, combo: string): Promise<string
     registered = undefined;
   }
 
+  // After a webview reload, JS forgets `registered` while Rust still holds our combo: release it before re-registering.
+  await unregister(combo).catch(() => undefined);
+
   if (!enabled) {
     return null;
   }

@@ -12,6 +12,7 @@ type TodayPaneProps = {
   isToday: boolean;
   nowMinutes: number;
   items: Item[];
+  hideDone: boolean;
   categories: Category[];
   holiday: string | undefined;
   overdue: OverdueTask[];
@@ -28,10 +29,12 @@ type TodayPaneProps = {
 };
 
 export function TodayPane(props: TodayPaneProps) {
-  const { date, isToday, nowMinutes, items, categories } = props;
-  const occurrences = occurrencesOn(items, date);
+  const { date, isToday, nowMinutes, items, hideDone, categories } = props;
+  const allOccurrences = occurrencesOn(items, date);
+  const occurrences = hideDone ? allOccurrences.filter((o) => !o.done) : allOccurrences;
   // Started the day before and still running after midnight: listed first, until they end.
-  const carried = carriedInto(items, date);
+  const allCarried = carriedInto(items, date);
+  const carried = hideDone ? allCarried.filter((o) => !o.done) : allCarried;
   const untimed = occurrences.filter((o) => sortKey(o.item.time) < 0);
   const timed = occurrences.filter((o) => sortKey(o.item.time) >= 0);
   const next = isToday ? nextUp(items, date, nowMinutes) : undefined;

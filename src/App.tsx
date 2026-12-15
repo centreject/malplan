@@ -174,6 +174,8 @@ export default function App() {
   const [confirm, setConfirm] = useState<{
     drafts: Draft[];
     editing: boolean;
+    /** Opened from the top quick-add input, so saving should clear that input. */
+    fromQuickAdd?: boolean | undefined;
     occurrence?: IsoDate | undefined;
     /** The item as it stood when the editor opened, so saving writes only the fields this form changed. */
     opened?: Item | undefined;
@@ -216,7 +218,7 @@ export default function App() {
     const drafts = parts.map(({ part, id }) => ({ id, card: cardFromParse(parseKorean(part, now.today, now.minutes), now.today, categories) }));
     const session = ++aiSession.current;
 
-    setConfirm({ drafts, editing: false });
+    setConfirm({ drafts, editing: false, fromQuickAdd: true });
     setAi({
       extractions: new Map(),
       inputs: new Map(parts.map(({ part, id }) => [id, part])),
@@ -397,7 +399,7 @@ export default function App() {
       };
     });
 
-    if (confirm?.editing === false) {
+    if (confirm?.fromQuickAdd === true) {
       setInputClear((n) => n + 1);
     }
 
@@ -465,6 +467,10 @@ export default function App() {
   const editedTab = tabs.find((t) => t.id === editing);
 
   const chooseTab = (id: string) => {
+    if (id === activeTab) {
+      return;
+    }
+
     setActiveTab(id);
     setAllFilter(undefined);
   };
@@ -493,6 +499,7 @@ export default function App() {
   const isCurrentMonth = monthCursor.year === todayMonth.year && monthCursor.month === todayMonth.month;
   // The week pane: an aligned week ("10월 2주차") stepping a week at a time, or a sliding 7 days stepping a day.
   const weekFirst = weekStartOf(weekAnchor, display.weekNumberStart);
+  const isCurrentWeek = display.weekMove === "week" ? weekFirst === weekStartOf(now.today, display.weekNumberStart) : weekAnchor === now.today;
   const week = display.weekMove === "week" ? Array.from({ length: 7 }, (_, index) => addDays(weekFirst, index)) : daysAround(weekAnchor);
   // Labelled by the first day shown, so the sliding 7 days never claim a week they do not show.
   const { month: weekMonth, nth: weekNth } = weekLabel(week[0] ?? weekAnchor, display.weekNumberStart);
@@ -726,12 +733,13 @@ export default function App() {
           />
         </main>
       )}
-      <main className={display.hideDone ? "board hide-done" : "board"} hidden={view === "list"}>
+      <main className="board" hidden={view === "list"}>
         <TodayPane
           date={selected}
           isToday={selected === now.today}
           nowMinutes={now.minutes}
           items={visible}
+          hideDone={display.hideDone}
           categories={categories}
           holiday={holidays.get(selected)}
           overdue={overdue}
@@ -755,6 +763,7 @@ export default function App() {
             today={now.today}
             selected={selected}
             items={visible}
+            hideDone={display.hideDone}
             categories={categories}
             holidays={holidays}
             onSelect={select}
@@ -764,7 +773,7 @@ export default function App() {
             picker={<WeekPicker label={`${weekMonth}월 ${weekNth}주차`} first={week[0] ?? weekAnchor} today={now.today} start={display.weekNumberStart} onPick={pickWeek} />}
             onPrev={() => moveWeek(addDays(weekAnchor, -weekStep))}
             onNext={() => moveWeek(addDays(weekAnchor, weekStep))}
-            onReset={weekAnchor === now.today ? undefined : () => moveWeek(now.today)}
+            onReset={isCurrentWeek ? undefined : () => moveWeek(now.today)}
           />
           <MonthPane
             year={monthCursor.year}
@@ -773,6 +782,7 @@ export default function App() {
             today={now.today}
             selected={selected}
             items={visible}
+            hideDone={display.hideDone}
             categories={categories}
             holidays={holidays}
             cellCapacity={3}

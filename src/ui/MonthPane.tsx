@@ -19,6 +19,7 @@ type MonthPaneProps = {
   today: IsoDate;
   selected: IsoDate;
   items: Item[];
+  hideDone: boolean;
   categories: Category[];
   holidays: Map<IsoDate, string>;
   /** Items listed per cell before "+n". */
@@ -229,7 +230,8 @@ export function MonthPane(props: MonthPaneProps) {
         <div key={week[0]} role="row" className="month-week">
         {week.map((date) => {
           const { month, day } = partsOf(date);
-          const occurrences = occurrencesOn(props.items, date);
+          const allOccurrences = occurrencesOn(props.items, date);
+          const occurrences = props.hideDone ? allOccurrences.filter((o) => !o.done) : allOccurrences;
           const holiday = props.holidays.get(date);
           const outside = month !== props.month;
 
@@ -281,7 +283,11 @@ export function MonthPane(props: MonthPaneProps) {
                 }
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
+                if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                  if (event.key === " ") {
+                    event.preventDefault();
+                  }
+
                   props.onSelect(date);
                 }
 
@@ -297,6 +303,7 @@ export function MonthPane(props: MonthPaneProps) {
                   <li key={item.id} className="month-row">
                     <button
                       type="button"
+                      tabIndex={occurrences.length > limit ? -1 : undefined}
                       className={`month-item item-open ${done ? "is-done" : ""}`}
                       draggable
                       onDragStart={(event) => startDrag(event, item.id, date)}

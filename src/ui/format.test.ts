@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { leadText, recurrenceLabel, timeLabel } from "./format";
 
 test("reminder leads read the same everywhere", () => {
-  expect([5, 60, 90, 120, 1440, 2880].map(leadText)).toEqual(["5분 전", "1시간 전", "90분 전", "2시간 전", "하루 전", "2일 전"]);
+  expect([0, 5, 60, 90, 120, 1440, 2880].map(leadText)).toEqual(["정각", "5분 전", "1시간 전", "90분 전", "2시간 전", "하루 전", "2일 전"]);
 });
 
 test("a time that ends after midnight says so", () => {
