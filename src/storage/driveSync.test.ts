@@ -326,7 +326,7 @@ describe("syncWithDrive", () => {
 
     await a.folder.write("log-a (1).jsonl", "copy\n");
     await a.folder.write("notes.txt", "x");
-    await a.folder.write("snapshot.json", "{}");
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 0, seen: {}, entities: [] }));
 
     expect((await a.sync()).pushed).toEqual(["snapshot.json"]);
   });
@@ -534,6 +534,105 @@ describe("syncWithDrive", () => {
     expect(snapshotEntries(ab)).toEqual(snapshotEntries(ba));
     expect(snapshotEntries(ab)).toContain('category:work:name="회사"');
     expect(snapshotEntries(ab)).toContain('category:custom:name="직접"');
+  });
+
+  test("corrupt local or remote snapshot.json is never uploaded to Drive or written over a healthy local copy", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    await a.store.load();
+    await a.store.set("item", "i1", "title", "정상 일정");
+    await a.store.compact();
+    await a.sync();
+    await b.sync();
+
+    const healthy = drive.content("snapshot.json");
+
+    // Local snapshot corrupts on A: Drive must keep the healthy snapshot.
+    await a.folder.write("snapshot.json", "{half-written");
+    await expect(a.sync()).rejects.toThrow("snapshot.json is corrupt");
+    expect(drive.content("snapshot.json")).toBe(healthy);
+
+    // Drive's snapshot corrupts externally: B must keep its healthy local copy.
+    const snapId = drive.files.find((f) => f.name === "snapshot.json")?.id ?? "";
+
+    await drive.update(snapId, "{corrupt on drive");
+    await expect(b.sync()).rejects.toThrow("snapshot.json is corrupt");
+    expect(await b.folder.read("snapshot.json")).toBe(healthy);
+  });
+
+  test("concurrent Drive PATCH clobber on snapshot.json is merged instead of overwriting local snapshot-only items", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.store.load();
+    await a.store.set("item", "i1", "title", "A 스냅샷 전용");
+    await a.store.compact();
+    await a.sync();
+    // Simulate pruned logs so i1 lives only in A's snapshot.json.
+    await a.folder.write("log-a.jsonl", "");
+
+    // Another device clobbers Drive's snapshot.json with only i2 while A has no new local snapshot change.
+    const snapId = drive.files.find((f) => f.name === "snapshot.json")?.id ?? "";
+
+    await drive.update(
+      snapId,
+      JSON.stringify({
+        version: 1,
+        compactedAt: 2000,
+        seen: { b: 2000 },
+        entities: [{ ts: 2000, device: "b", entity: "item", id: "i2", field: "title", value: "B 스냅샷" }],
+      }),
+    );
+
+    expect((await a.sync()).pushed).toContain("snapshot.json");
+    await a.store.load();
+    expect([title(a.store, "i1"), title(a.store, "i2")]).toEqual(["A 스냅샷 전용", "B 스냅샷"]);
+    expect(snapshotEntries(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot)).toContain('item:i1:title="A 스냅샷 전용"');
+  });
+
+  test("missing Drive files are re-uploaded even when synced still holds old watermarks", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await a.store.load();
+    await a.store.set("item", "i1", "title", "치과");
+    await a.store.compact();
+    await a.sync();
+
+    // Hidden app data is cleared on Drive while local files and synced watermarks remain.
+    drive.files.length = 0;
+
+    const result = await a.sync();
+
+    expect(result.pushed.toSorted()).toEqual(["log-a.jsonl", "snapshot.json"]);
+    expect(drive.content("snapshot.json")).toContain("치과");
+  });
+
+  test("pulling a remote MCP log appends instead of overwriting lines written by this PC's MCP server mid-download", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+
+    await drive.create("log-mcp-pc-a.jsonl", mcpLine(1));
+    await a.sync();
+    await drive.update(drive.files.find((f) => f.name === "log-mcp-pc-a.jsonl")?.id ?? "", mcpLine(1) + mcpLine(2));
+
+    const realDownload = drive.download.bind(drive);
+
+    drive.download = async (id) => {
+      const content = await realDownload(id);
+
+      await a.folder.append("log-mcp-pc-a.jsonl", mcpLine(3));
+
+      return content;
+    };
+
+    await a.sync();
+    const localLog = (await a.folder.read("log-mcp-pc-a.jsonl")) ?? "";
+
+    expect(localLog).toContain("MCP 2");
+    expect(localLog).toContain("MCP 3");
   });
 });
 

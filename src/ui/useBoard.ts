@@ -233,14 +233,19 @@ export function useBoard(seed: () => Board) {
 
       store.current = target;
       backend.current = opened;
-      // Edits made before the store was ready go out first, so the board read next includes them.
-      queue.current = queue.current.then(() => flush(target));
-      await queue.current;
+      // Edits made before the store was ready go out first, and seeding runs in the same queue so a concurrent
+      // update() never interleaves with seed().
+      const prepared = queue.current.then(async () => {
+        await flush(target);
 
-      // A folder with no categories stored is new, even if an item typed before the load was saved first.
-      if (target.entities().category.length === 0) {
-        await target.seed(boardWrites(EMPTY, seedRef.current()));
-      }
+        // A folder with no categories stored is new, even if an item typed before the load was saved first.
+        if (target.entities().category.length === 0) {
+          await target.seed(boardWrites(EMPTY, seedRef.current()));
+        }
+      });
+
+      queue.current = prepared.catch(() => undefined);
+      await prepared;
 
       // Switched to another folder meanwhile: that load shows its own board.
       if (cancelled) {

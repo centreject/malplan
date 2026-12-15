@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -43,17 +43,22 @@ class NodeFolder implements Backend {
 
   async write(name: string, content: string) {
     await mkdir(this.#dir, { recursive: true });
-    const temp = await open(join(this.#dir, `${name}.tmp`), "w");
+    const tempPath = join(this.#dir, `${name}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
+    const temp = await open(tempPath, "w");
 
     // On disk before the rename, as the app's sync_write: a crash must not leave an empty file in place of the old one.
     try {
       await temp.writeFile(content, "utf8");
       await temp.sync();
-    } finally {
-      await temp.close();
+    } catch (error) {
+      await temp.close().catch(() => undefined);
+      await unlink(tempPath).catch(() => undefined);
+
+      throw error;
     }
 
-    await rename(join(this.#dir, `${name}.tmp`), join(this.#dir, name));
+    await temp.close();
+    await rename(tempPath, join(this.#dir, name));
   }
 
   async append(name: string, line: string) {
@@ -236,17 +241,26 @@ const server = new Server({ name: "malplan", version: MALPLAN_VERSION }, { capab
 
 server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
 
+/** Canonical directory key so trailing slashes or Windows drive/path case still share one lock file. */
+function lockKey(folder: string): string {
+  const full = resolve(folder);
+
+  return process.platform === "win32" ? full.replace(/\\+$/, "").toLowerCase() : full;
+}
+
 /**
  * Every MCP server on this PC (Claude Desktop and each Claude Code session start their own) writes the same log, as
  * the same device. A lock file in the temp folder makes their calls take turns: otherwise one prunes the log while
  * another appends to it, or both date a change the same millisecond, and one of the two changes is lost.
  */
-const LOCK = join(tmpdir(), `malplan-mcp-${createHash("sha256").update(dir).digest("hex").slice(0, 16)}.lock`);
+const LOCK = join(tmpdir(), `malplan-mcp-${createHash("sha256").update(lockKey(dir)).digest("hex").slice(0, 16)}.lock`);
 
 /** A lock older than this was left by a process that died holding it. */
 const STALE_LOCK_MS = 30_000;
 
 async function onThisPcAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const token = `${process.pid}:${randomUUID()}`;
+
   for (let waited = 0; ; waited += 50) {
     const handle = await open(LOCK, "wx").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "EEXIST") {
@@ -257,25 +271,36 @@ async function onThisPcAtATime<T>(task: () => Promise<T>): Promise<T> {
     });
 
     if (handle !== undefined) {
-      await handle.close();
+      try {
+        await handle.writeFile(token, "utf8");
+      } finally {
+        await handle.close();
+      }
+
       break;
     }
 
     const held = await stat(LOCK).then((info) => Date.now() - info.mtimeMs, () => 0);
 
     if (held > STALE_LOCK_MS) {
-      await unlink(LOCK).catch(() => undefined);
+      // Rename atomically before unlinking so two waiters racing on a stale lock never unlink the winner's new lock.
+      const stale = `${LOCK}.${randomUUID().slice(0, 8)}.stale`;
+
+      await rename(LOCK, stale).then(() => unlink(stale)).catch(() => undefined);
     } else if (waited > STALE_LOCK_MS) {
       throw new Error("다른 malplan 도구 호출이 끝나지 않았습니다. 잠시 뒤 다시 시도하세요.");
     } else {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((done) => setTimeout(done, 50));
     }
   }
 
   try {
     return await task();
   } finally {
-    await unlink(LOCK).catch(() => undefined);
+    // Only remove the lock we still own: a stalled call must not delete another process's active lock.
+    if ((await readFile(LOCK, "utf8").catch(() => undefined)) === token) {
+      await unlink(LOCK).catch(() => undefined);
+    }
   }
 }
 
