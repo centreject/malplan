@@ -50,7 +50,14 @@ const SLOT_BY_WORD = new Map<string, Slot>([
   ["아침", "morning"], ["점심", "lunch"], ["저녁", "dinner"], ["밤", "night"],
 ]);
 
+const FULL_WEEKDAY = "[일월화수목금토]요일(?=[,\\s·]|$)";
+
+const BARE_WEEKDAY = "[일월화수목금토](?=[,\\s·]|$)";
+
 const WEEKDAY_TOKEN = "[일월화수목금토](?:요일)?(?=[,\\s·]|$)";
+
+// After a full "월요일", a space-separated bare single syllable ("일 정리", "목 스트레칭") is part of the title, not another weekday.
+const WEEKDAY_LIST = `(?:${FULL_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${FULL_WEEKDAY})*|${BARE_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${WEEKDAY_TOKEN})*)`;
 
 /** Mutable cursor over the text: each successful match is cut out of `rest`. */
 class Scanner {
@@ -63,17 +70,24 @@ class Scanner {
     this.rest = text;
   }
 
-  /** Cuts the first match out of `rest`; a match `accept` rejects stays in the text. */
+  /** Cuts the first accepted match out of `rest`; matches `accept` rejects stay in the text. */
   take(pattern: RegExp, accept: (match: RegExpExecArray) => boolean = () => true): RegExpExecArray | undefined {
-    const match = pattern.exec(this.rest);
+    const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+    const search = new RegExp(pattern.source, flags);
 
-    if (match === null || !accept(match)) {
-      return undefined;
+    for (let match = search.exec(this.rest); match !== null; match = search.exec(this.rest)) {
+      if (accept(match)) {
+        this.cut(match.index, match[0].length);
+
+        return match;
+      }
+
+      if (match[0].length === 0) {
+        search.lastIndex += 1;
+      }
     }
 
-    this.cut(match.index, match[0].length);
-
-    return match;
+    return undefined;
   }
 
   /** Like take, but only directly after the last cut. */
@@ -183,7 +197,7 @@ const PREV_WEEKDAY = [6, 0, 1, 2, 3, 4, 5] as const;
 /**
  * The same repeat shifted by +1 day (밤 12시 / 자정) or -1 day (0시 N분 전), start and end included.
  * Undefined when no rule of its kind names those exact shifted days (short-month clamping boundaries,
- * N째 주 요일, leap-day boundaries, 음력, and multi-interval weekly/monthly/yearly rules).
+ * N째 주 요일, leap-day boundaries, 음력, and multi-interval rules where phase cannot be kept).
  */
 function shiftRule(rule: Recurrence, days: 1 | -1): Recurrence | undefined {
   const shifted = days === 1 ? daysAfter(rule) : daysBefore(rule);
@@ -242,12 +256,12 @@ function daysAfter(rule: Recurrence): Recurrence | undefined {
 
 /** `shiftRule` (-1) before its start and end move. */
 function daysBefore(rule: Recurrence): Recurrence | undefined {
-  if (rule.freq === "daily") {
-    return { ...rule };
-  }
-
   if ((rule.interval ?? 1) > 1 || rule.freq === "lunarYearly" || "nth" in rule) {
     return undefined;
+  }
+
+  if (rule.freq === "daily") {
+    return { ...rule };
   }
 
   if (rule.freq === "weekly") {
@@ -275,13 +289,35 @@ function daysBefore(rule: Recurrence): Recurrence | undefined {
 
 /**
  * Spoken forms read before the rules: "어젯밤" is 어제 밤, and in "내일이 아니라 모레" (a correction) only what follows
- * 아니라 counts, when what precedes it is a date or time. "사과가 아니라 배" stays as written.
+ * 아니라 counts, when what precedes it is a date or time. When only the time or subject changes ("금요일 3시가 아니라
+ * 4시 회의"), the date from before 아니라 is kept. "사과가 아니라 배" stays as written.
  */
 function spoken(text: string, today: IsoDate): string {
   const plain = text.replace(/어젯밤/g, "어제 밤").replace(/(?<![가-힣])간밤/g, "어제 밤");
-  const correction = /^(.*?)\s*아니(?:라|고)\s+(.+)$/.exec(plain);
+  const correction = /^(.*)\s*아니(?:라|고)\s+(.+)$/.exec(plain);
 
-  return correction !== null && hasDateOrTime(correction[1] ?? "", today) ? correction[2] ?? plain : plain;
+  if (correction === null) {
+    return plain;
+  }
+
+  const before = parseKorean(correction[1] ?? "", today);
+
+  if (before.date === undefined && before.time?.kind !== "exact") {
+    return plain;
+  }
+
+  const afterText = correction[2] ?? plain;
+  const after = parseKorean(afterText, today);
+
+  if (
+    before.date?.kind === "single" &&
+    after.date === undefined &&
+    (before.time?.kind === "exact" || after.time !== undefined || !/^(?:은|는|이|가|에|에는|에도|엔)?$/.test(before.rest))
+  ) {
+    return `${before.date.date} ${afterText}`;
+  }
+
+  return afterText;
 }
 
 /** A date or a clock time in the text. Meal words alone ("저녁 약속") do not count: they are often just nouns. */
@@ -298,10 +334,21 @@ function takeRecurrence(scanner: Scanner, today: IsoDate): ParsedDate | undefine
     return undefined;
   }
 
-  const until = scanner.take(/(\d{1,2})월\s*(\d{1,2})일\s*까지/, (m) => validMonthDay(m[1], m[2]));
+  const until = scanner.take(
+    new RegExp(`${YEAR_PREFIX}?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일\\s*까지`),
+    (m) => {
+      const y = explicitYear(m[1], m[2], today);
+
+      return validMonthDay(m[3], m[4]) && (y === undefined || Number(m[4]) <= daysInMonth(y, Number(m[3])));
+    },
+  );
 
   if (until !== undefined) {
-    rule.until = upcoming(Number(until[1]), Number(until[2]), today).date;
+    const year = explicitYear(until[1], until[2], today);
+
+    rule.until = year === undefined
+      ? upcoming(Number(until[3]), Number(until[4]), today).date
+      : makeDate(year, Number(until[3]), Number(until[4]));
   }
 
   return { kind: "recurring", rule };
@@ -310,7 +357,7 @@ function takeRecurrence(scanner: Scanner, today: IsoDate): ParsedDate | undefine
 function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   const start = today;
 
-  if (scanner.take(/매일/) !== undefined) {
+  if (scanner.take(/(?<![가-힣])매일(?=$|[\s\d,.!?~]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:에|에는|에도|엔|부터|까지)(?=$|[\s,.!?~]))/) !== undefined) {
     return { freq: "daily", start };
   }
 
@@ -325,14 +372,14 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   }
 
   // "0일마다" is no interval: left unread rather than a rule that never comes round.
-  const everyDays = scanner.take(/(\d{1,2})일\s*마다/, (m) => Number(m[1]) >= 1);
+  const everyDays = scanner.take(/(?<!\d)(\d{1,2})일\s*마다/, (m) => Number(m[1]) >= 1);
 
   if (everyDays !== undefined) {
     return { freq: "daily", interval: Number(everyDays[1]), start };
   }
 
   const everyMonths = scanner.take(
-    /(\d{1,2})개월\s*(?:마다|에\s*한\s*번)(?:\s*(\d{1,2})일)?/,
+    /(?<!\d)(\d{1,2})개월\s*(?:마다|에\s*한\s*번)(?:\s*(\d{1,2})일)?/,
     (m) => Number(m[1]) >= 1 && (m[2] === undefined || (Number(m[2]) >= 1 && Number(m[2]) <= 31)),
   );
 
@@ -378,7 +425,7 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   }
 
   const weekly = scanner.take(
-    new RegExp(`(매주|격주|\\d{1,2}주\\s*마다)\\s*((?:${WEEKDAY_TOKEN}[,\\s·]*)+)`),
+    new RegExp(`((?<![가-힣])(?:매주|격주)|(?<!\\d)\\d{1,2}주\\s*마다)\\s*(${WEEKDAY_LIST})`),
     (m) => !/^0+주/.test(m[1] ?? ""),
   );
 
@@ -386,12 +433,15 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
     return undefined;
   }
 
-  const weekdays = [...(weekly[2] ?? "").matchAll(new RegExp(WEEKDAY_TOKEN, "g"))]
-    .flatMap((token) => {
-      const weekday = WEEKDAY_BY_CHAR.get(token[0].charAt(0));
+  const weekdays = [
+    ...new Set(
+      [...(weekly[2] ?? "").matchAll(new RegExp(WEEKDAY_TOKEN, "g"))].flatMap((token) => {
+        const weekday = WEEKDAY_BY_CHAR.get(token[0].charAt(0));
 
-      return weekday === undefined ? [] : [weekday];
-    });
+        return weekday === undefined ? [] : [weekday];
+      }),
+    ),
+  ];
 
   const rule: Recurrence = { freq: "weekly", weekdays, start };
 
@@ -466,18 +516,39 @@ function takeDateRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
     return undefined;
   }
 
-  const left = new Scanner(match[1] ?? "");
-  const right = new Scanner(match[2] ?? "");
+  const leftText = match[1] ?? "";
+  const rightText = match[2] ?? "";
+
+  // Let takeLunarDate parse lunar ranges ("음력 3월 5일부터 7일까지") so the end day is read as lunar, not solar.
+  if (/음력/.test(leftText) && /^\s*(?:음력\s*)?(?:\d{1,2}\s*월\s*)?\d{1,2}\s*일\s*$/.test(rightText)) {
+    return undefined;
+  }
+
+  const left = new Scanner(leftText);
+  const right = new Scanner(rightText);
   const startFlags: Flag[] = [];
   const start = takeDate(left, today, startFlags);
-  // "3일 뒤까지" counts from the start; 모레, 금요일, 15일 count from today as usual.
-  const base = start?.kind === "single" && /뒤|후/.test(match[2] ?? "") ? start.date : today;
+  const rightAnchored = anchoredToToday(rightText);
+
+  // "3일 뒤까지" counts from the start; a bare end after a past start ("지난달 10일부터 20일까지") does too,
+  // unless it names a day relative to today ("어제부터 오늘까지", "지난주 월요일부터 이번주 금요일까지").
+  const fromStart = start?.kind === "single" && (
+    /뒤|후/.test(rightText) ||
+    (dayNumber(start.date) < dayNumber(today) && !rightAnchored)
+  );
+
+  const base = fromStart ? start.date : today;
   let end = start?.kind === "single" ? takeDate(right, base, []) : undefined;
 
   // "다음주 월요일부터 금요일까지": a bare end that falls before the start is the one after it; "작년 12월 30일부터
   // 1월 2일까지": an end read from today that lands over a year past the start is the one right after it too.
-  if (start?.kind === "single" && end?.kind === "single" && (dayNumber(end.date) < dayNumber(start.date) || dayNumber(end.date) - dayNumber(start.date) > 366)) {
-    right.rest = match[2] ?? "";
+  if (
+    start?.kind === "single" &&
+    end?.kind === "single" &&
+    !rightAnchored &&
+    (dayNumber(end.date) < dayNumber(start.date) || dayNumber(end.date) - dayNumber(start.date) > 366)
+  ) {
+    right.rest = rightText;
     end = takeDate(right, start.date, []);
   }
 
@@ -520,6 +591,8 @@ const YEAR_OFFSET = bySpacelessWord(YEAR_WORDS);
 
 const YEAR_WORD = alternation(YEAR_WORDS.map(([word]) => word));
 
+const YEAR_PREFIX = `(?:(?<!\\d)(\\d{4}|\\d{2})년\\s*|(?<![가-힣])${YEAR_WORD}\\s*)`;
+
 function yearOffset(word: string | undefined): number {
   return YEAR_OFFSET.get((word ?? "").replace(/\s/g, "")) ?? 0;
 }
@@ -533,6 +606,14 @@ function fullYear(text: string, today: IsoDate): number {
   }
 
   return year <= (partsOf(today).year % 100) + 20 ? 2000 + year : 1900 + year;
+}
+
+function explicitYear(yearNum: string | undefined, yearWord: string | undefined, today: IsoDate): number | undefined {
+  return yearNum !== undefined
+    ? fullYear(yearNum, today)
+    : yearWord !== undefined
+      ? partsOf(today).year + yearOffset(yearWord)
+      : undefined;
 }
 
 // Longest first, so "내일모레" is not read as "내일".
@@ -578,11 +659,11 @@ const DATE_RULES: DateRule[] = [
   takeWeeksAheadWeekday,
   takeOffset,
   takeRelativeRange,
+  // Before solar month/day ranges and singles: "음력 3월 5일~7일" and "음력 3월 5일" must not read as solar 3/5.
+  takeLunarDate,
   takeMonthDayRange,
   takeDayRange,
   takePast,
-  // Before the solar month/day: "음력 3월 5일" must not read as 3/5.
-  takeLunarDate,
   // An explicit date wins over a holiday name, which then stays in the title: "12월 25일 크리스마스 파티".
   takeMonthDay,
   takeHoliday,
@@ -687,32 +768,70 @@ function takeOffset(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
 
 /** 내일부터 모레까지. */
 function takeRelativeRange(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
-  const match = scanner.take(new RegExp(`(?<![가-힣])${RELATIVE_WORD}\\s*(?:부터|~|-)\\s*${RELATIVE_WORD}(?:\\s*까지)?`));
+  const match = scanner.take(
+    new RegExp(`(?<![가-힣])${RELATIVE_WORD}\\s*(?:부터|~|-)\\s*${RELATIVE_WORD}(?:\\s*까지)?`),
+    (m) => dayNumber(relativeDay(m[1], today)) <= dayNumber(relativeDay(m[2], today)),
+  );
 
   return match === undefined ? undefined : { kind: "range", start: relativeDay(match[1], today), end: relativeDay(match[2], today) };
 }
 
-/** 10월 7일부터 9일까지, 10월 7일 ~ 10월 9일. */
+type MonthDayRange = { start: IsoDate; end: IsoDate; rolled: boolean };
+
+/** 10월 7일부터 9일까지, 10월 7일 ~ 10월 9일, 2027년 11월 10일~15일. */
 function takeMonthDayRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  let parsed: MonthDayRange | undefined;
+
   const range = scanner.take(
     // Not "10월 20일부터 3일간": that end is a length (see takeDate).
-    /(\d{1,2})월\s*(\d{1,2})일\s*(?:부터|~|-)\s*(?:(\d{1,2})월\s*)?(\d{1,2})일(?!\s*(?:간|동안))(?:\s*까지)?/,
-    (m) => validMonthDay(m[1], m[2]) && validMonthDay(m[3] ?? m[1], m[4]),
+    new RegExp(
+      `(?<!음력\\s*)(?:${YEAR_PREFIX})?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일\\s*(?:부터|~|-)\\s*(?:(?:${YEAR_PREFIX})?(\\d{1,2})\\s*월\\s*)?(\\d{1,2})\\s*일(?!\\s*(?:간|동안))(?:\\s*까지)?`,
+    ),
+    (m) => {
+      const startYear = explicitYear(m[1], m[2], today);
+      const endYear = explicitYear(m[5], m[6], today);
+      const endMonthText = m[7];
+      const endMonth = endMonthText ?? m[3];
+
+      if (
+        !validMonthDay(m[3], m[4]) ||
+        !validMonthDay(endMonth, m[8]) ||
+        (startYear !== undefined && Number(m[4]) > daysInMonth(startYear, Number(m[3]))) ||
+        (endYear !== undefined && Number(m[8]) > daysInMonth(endYear, Number(endMonth)))
+      ) {
+        return false;
+      }
+
+      const start = startYear === undefined
+        ? upcoming(Number(m[3]), Number(m[4]), today)
+        : { date: makeDate(startYear, Number(m[3]), Number(m[4])), rolled: false };
+
+      // A bare end day is the first such day after the start, not that day in the start's month a year on.
+      const end = endYear !== undefined
+        ? makeDate(endYear, Number(endMonth), Number(m[8]))
+        : endMonthText === undefined
+          ? upcomingDay(Number(m[8]), start.date)
+          : upcoming(Number(endMonthText), Number(m[8]), start.date).date;
+
+      if (dayNumber(end) < dayNumber(start.date)) {
+        return false;
+      }
+
+      parsed = { start: start.date, end, rolled: start.rolled };
+
+      return true;
+    },
   );
 
-  if (range !== undefined) {
-    const start = upcoming(Number(range[1]), Number(range[2]), today);
-    // A bare end day is the first such day after the start, not that day in the start's month a year on.
-    const end = range[3] === undefined ? upcomingDay(Number(range[4]), start.date) : upcoming(Number(range[3]), Number(range[4]), start.date).date;
-
-    if (start.rolled) {
-      flags.push("rolledToNextYear");
-    }
-
-    return { kind: "range", start: start.date, end };
+  if (range === undefined || parsed === undefined) {
+    return undefined;
   }
 
-  return undefined;
+  if (parsed.rolled) {
+    flags.push("rolledToNextYear");
+  }
+
+  return { kind: "range", start: parsed.start, end: parsed.end };
 }
 
 /** 25일부터 3일까지: the end is the first such day on or after the start. */
@@ -730,25 +849,117 @@ function takeDayRange(scanner: Scanner, today: IsoDate): ParsedDate | undefined 
 
 /** 지난 15일, 지난 5월 3일, 지난 크리스마스: the latest one before today. "지난 3일간" is a length and is left alone. */
 function takePast(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
-  const prefix = new RegExp(`(?<![가-힣])(?:지난|저번)\\s*(?=\\d{1,2}\\s*(?:월\\s*\\d{1,2}\\s*)?일|${HOLIDAY_NAME})`).exec(scanner.rest);
+  let monthDayDate: IsoDate | undefined;
 
-  if (prefix === null) {
-    return undefined;
+  const monthDay = scanner.take(
+    /(?<![가-힣])(?:지난|저번)\s*(\d{1,2})\s*월(?:달)?\s*(\d{1,2})\s*일(?:\s*\([일월화수목금토]\)|\s+[일월화수목금토]요일)?/,
+    (m) => {
+      if (!validMonthDay(m[1], m[2])) {
+        return false;
+      }
+
+      monthDayDate = latestPastMonthDay(Number(m[1]), Number(m[2]), today);
+
+      return monthDayDate !== undefined;
+    },
+  );
+
+  if (monthDay !== undefined && monthDayDate !== undefined) {
+    return { kind: "single", date: monthDayDate };
   }
 
-  const after = new Scanner(scanner.rest.slice(prefix.index + prefix[0].length));
-  const bareDay = /^\d{1,2}\s*일/.test(after.rest);
-  // Read as if a month (bare day) or a year ago: the first one from there is the latest one before today.
-  const from = addDays(addMonths(today, bareDay ? -1 : -12), 1);
-  const date = bareDay ? takeDayOfMonth(after, from) : takeMonthDay(after, from, []) ?? takeHoliday(after, from);
+  let bareDayDate: IsoDate | undefined;
 
-  if (date?.kind !== "single" || dayNumber(date.date) >= dayNumber(today)) {
-    return undefined;
+  const bareDay = scanner.take(
+    new RegExp(`(?<![가-힣])(?:지난|저번)\\s*(\\d{1,2})\\s*일(?:\\([일월화수목금토]\\))?${WORD_END}(?!\\s*(?:\\d+\\s*(?![시:분])[가-힣]|${DURATION_NOUN}))`),
+    (m) => {
+      if (!validMonthDay("1", m[1])) {
+        return false;
+      }
+
+      bareDayDate = latestPastDay(Number(m[1]), today);
+
+      return bareDayDate !== undefined;
+    },
+  );
+
+  if (bareDay !== undefined && bareDayDate !== undefined) {
+    return { kind: "single", date: bareDayDate };
   }
 
-  scanner.rest = `${scanner.rest.slice(0, prefix.index)} ${after.rest}`;
+  let holidayResult: ParsedDate | undefined;
 
-  return date;
+  const holidayMatch = scanner.take(
+    new RegExp(`(?<![가-힣])(?:지난|저번)\\s*(?:${HOLIDAY_NAME}|(설))(\\s*연휴)?${WORD_END}(?!\\s*(?:선물|준비|용품|음식|장보기|특가|세일|할인))`),
+    (m) => {
+      if (m[2] !== undefined && m[3] === undefined) {
+        return false;
+      }
+
+      const info = HOLIDAYS.get((m[1] ?? m[2] ?? "").replace(/\s/g, ""));
+
+      if (info === undefined) {
+        return false;
+      }
+
+      const [month, day, lunar] = info;
+      const date = latestPastHoliday(month, day, lunar, today);
+
+      if (date === undefined) {
+        return false;
+      }
+
+      holidayResult = m[3] === undefined ? { kind: "single", date } : { kind: "range", start: addDays(date, -1), end: addDays(date, 1) };
+
+      return true;
+    },
+  );
+
+  return holidayMatch === undefined ? undefined : holidayResult;
+}
+
+/** Latest date strictly before `today` whose day of month is `day`. */
+function latestPastDay(day: number, today: IsoDate): IsoDate | undefined {
+  const { year, month } = partsOf(today);
+
+  for (let back = 0; back < 12; back++) {
+    const first = addMonths(makeDate(year, month, 1), -back);
+    const { year: y, month: m } = partsOf(first);
+
+    if (day <= daysInMonth(y, m) && dayNumber(makeDate(y, m, day)) < dayNumber(today)) {
+      return makeDate(y, m, day);
+    }
+  }
+
+  return undefined;
+}
+
+/** Latest date strictly before `today` with `month`/`day` (2/29 steps back to a leap year). */
+function latestPastMonthDay(month: number, day: number, today: IsoDate): IsoDate | undefined {
+  const { year } = partsOf(today);
+
+  for (let prev = year; prev > year - 8; prev--) {
+    if (day <= daysInMonth(prev, month) && dayNumber(makeDate(prev, month, day)) < dayNumber(today)) {
+      return makeDate(prev, month, day);
+    }
+  }
+
+  return undefined;
+}
+
+/** Latest holiday occurrence strictly before `today`. */
+function latestPastHoliday(month: number, day: number, lunar: boolean, today: IsoDate): IsoDate | undefined {
+  const { year } = partsOf(today);
+
+  for (let prev = year; prev >= year - 2; prev--) {
+    const date = holidayIn(prev, month, day, lunar);
+
+    if (date !== undefined && dayNumber(date) < dayNumber(today)) {
+      return date;
+    }
+  }
+
+  return undefined;
 }
 
 /** Solar holidays by month/day; lunar ones (marked) by lunar month/day. */
@@ -766,6 +977,14 @@ const HOLIDAYS = bySpacelessWord(HOLIDAY_DATES);
 
 // Bare "설" has its own branch (only with 연휴).
 const HOLIDAY_NAME = alternation(HOLIDAY_DATES.flatMap(([name]) => (name === "설" ? [] : [name])));
+
+const ANCHORED_TO_TODAY = new RegExp(
+  `(?<![가-힣])(?:${RELATIVE_WORD}${WORD_END}|${YEAR_WORD}|올\\s*(?=${HOLIDAY_NAME})|${MONTH_PREFIX}|${WEEK_PREFIX}\\s*주|(?:다음|다가오는|오는|지난|저번)\\s+)`,
+);
+
+function anchoredToToday(text: string): boolean {
+  return ANCHORED_TO_TODAY.test(text);
+}
 
 /**
  * Holiday names; "연휴" spans the day before to the day after. Bare "설" only with 연휴 ("설명" is not a holiday).
@@ -823,13 +1042,13 @@ function validLunarMonthDay(month: string | undefined, day: string | undefined):
 }
 
 const LUNAR_DATE = new RegExp(
-  `(?:(?<!\\d)(\\d{4}|\\d{2})년\\s*|${YEAR_WORD}\\s*)?음력\\s*(?:(?<!\\d)(\\d{4}|\\d{2})년\\s*|${YEAR_WORD}\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일`,
+  `(?:${YEAR_PREFIX})?음력\\s*(?:${YEAR_PREFIX})?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일(?:\\s*(?:부터|~|-)\\s*(?:음력\\s*)?(?:(\\d{1,2})\\s*월\\s*)?(\\d{1,2})\\s*일(?!\\s*(?:간|동안))(?:\\s*까지)?)?`,
 );
 
 /**
- * 음력 3월 5일, 내년 음력 3월 5일, 음력 2027년 3월 5일: without a year, the next time that lunar date comes round.
- * An impossible lunar date ("음력 3월 31일") or one outside the 2020-2050 table returns `null` without cutting the text
- * so solar rules never misread it.
+ * 음력 3월 5일, 음력 3월 5일~7일, 내년 음력 3월 5일, 음력 2027년 3월 5일: without a year, the next time that lunar
+ * date comes round. An impossible lunar date ("음력 3월 31일") or one outside the 2020-2050 table returns `null` without
+ * cutting the text so solar rules never misread it.
  */
 function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | null | undefined {
   const match = LUNAR_DATE.exec(scanner.rest);
@@ -838,26 +1057,39 @@ function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
     return undefined;
   }
 
-  const explicitYear = match[1] ?? match[3];
-  const relativeYear = match[2] ?? match[4];
   const monthText = match[5];
   const dayText = match[6];
+  const endMonthText = match[7];
+  const endDayText = match[8];
 
-  if (!validLunarMonthDay(monthText, dayText)) {
+  if (!validLunarMonthDay(monthText, dayText) || (endDayText !== undefined && !validLunarMonthDay(endMonthText ?? monthText, endDayText))) {
     flags.push("checkDate");
 
     return null;
   }
 
-  const year = explicitYear !== undefined
-    ? fullYear(explicitYear, today)
-    : relativeYear !== undefined
-      ? partsOf(today).year + yearOffset(relativeYear)
-      : undefined;
+  const startMonth = Number(monthText);
+  const startDay = Number(dayText);
+  const year = explicitYear(match[1] ?? match[3], match[2] ?? match[4], today);
+  const startDate = year === undefined ? nextLunarDate(startMonth, startDay, today) : lunarOnYear(year, startMonth, startDay);
 
-  const date = year === undefined ? nextLunarDate(Number(monthText), Number(dayText), today) : lunarOnYear(year, Number(monthText), Number(dayText));
+  if (startDate === undefined) {
+    flags.push("checkDate");
 
-  if (date === undefined) {
+    return null;
+  }
+
+  if (endDayText === undefined) {
+    scanner.cut(match.index, match[0].length);
+
+    return { kind: "single", date: startDate };
+  }
+
+  const endDay = Number(endDayText);
+  const endMonth = endMonthText !== undefined ? Number(endMonthText) : endDay < startDay ? (startMonth % 12) + 1 : startMonth;
+  const endDate = nextLunarDate(endMonth, endDay, startDate);
+
+  if (endDate === undefined) {
     flags.push("checkDate");
 
     return null;
@@ -865,7 +1097,7 @@ function takeLunarDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
 
   scanner.cut(match.index, match[0].length);
 
-  return { kind: "single", date };
+  return { kind: "range", start: startDate, end: endDate };
 }
 
 function takeMonthDay(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
@@ -1219,7 +1451,7 @@ const RANGE_START = `(?<![A-Za-z\\d])(\\d{1,2})(?:${SI}(?:\\s*(\\d{1,2})분|\\s*
 /** "10분 후", "2시간 반 뒤", "1시간 30분 있다가": counted from now. "3일 후" is a date and is read elsewhere. */
 function takeRelativeTime(scanner: Scanner, nowMinutes: number): { time: ParsedTime; days: number } | undefined {
   const found = scanner.take(
-    /(?<![\d시])(?:(\d{1,2})\s*시간\s*(반\s*)?)?(?:(\d{1,3})\s*분\s*)?(?:후|뒤|있다가)(?:에)?(?![가-힣])/,
+    /(?<!\d|\d\s*시\s*)(?:(\d{1,2})\s*시간\s*(반\s*)?)?(?:(\d{1,3})\s*분\s*)?(?:후|뒤|있다가)(?:에)?(?![가-힣])/,
     (m) => m[1] !== undefined || m[3] !== undefined,
   );
 
@@ -1342,23 +1574,52 @@ function validClock(hourText: string | undefined, minuteText: string | undefined
 }
 
 /**
- * The end's meridiem when only the start says one. "밤 10시~1시" stays at night; "새벽 2시~4시" and "오전 9시~11시"
- * stay in the morning (12 is noon: "오전 9시~12시"); an end before a morning start ("오전 10시~2시") is afternoon.
+ * The end's meridiem when only the start says one. "밤 10시~1시" and "오후 10시~1시" cross midnight into AM;
+ * "오후 10시~12시" ends at midnight; "오전 9시~11시" stays in the morning (12 is noon); an end before a morning
+ * start ("오전 10시~2시", "오전 9시~7시") is afternoon.
  */
 function endMeridiem(startMeridiem: string | undefined, start: ClockTime, endHour: number): string | undefined {
+  if (endHour === 0 || endHour > 12) {
+    return undefined;
+  }
+
+  if (start.hour === 24) {
+    return "오전";
+  }
+
   if (startMeridiem === "밤") {
-    return "밤";
+    if (start.hour < 12) {
+      return endHour < 12 ? "오전" : undefined;
+    }
+
+    return endHour === 12 ? "밤" : endHour < start.hour - 12 ? "오전" : "밤";
   }
 
   const lower = startMeridiem?.toLowerCase();
   const morning = lower === "오전" || lower === "새벽" || lower === "아침" || lower === "am";
 
   // Same hour counts ("새벽 2시~2시 30분"), and 오전 12시 is 0: "오전 12시~12시 30분" is 0:00–0:30.
-  if (morning && ((endHour >= start.hour && endHour < 12) || (endHour === 12 && start.hour === 0))) {
-    return startMeridiem;
+  if (morning) {
+    if ((endHour >= start.hour && endHour < 12) || (endHour === 12 && start.hour === 0)) {
+      return startMeridiem;
+    }
+
+    return endHour < 12 ? "오후" : undefined;
   }
 
-  return start.hour >= 12 ? "오후" : undefined;
+  if (start.hour >= 12) {
+    if (endHour === 12) {
+      return start.hour === 12 ? "오후" : "밤";
+    }
+
+    return endHour < start.hour - 12 ? "오전" : "오후";
+  }
+
+  if (start.hour === 0 && endHour < 12) {
+    return "오전";
+  }
+
+  return endHour < start.hour ? "오후" : undefined;
 }
 
 function toClock(

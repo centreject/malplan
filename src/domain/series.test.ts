@@ -154,3 +154,34 @@ describe("splitting a series keeps every occurrence across month, year and leap-
     expect(shown([series ?? weekly], "2026-10-01", "2026-10-31")).toEqual(["2026-10-07", "2026-10-14", "2026-10-28"]);
   });
 });
+
+describe("first real occurrence after rule.start (2026-12-15)", () => {
+  // Created on Monday 10/5 for every Wednesday: first real occurrence is 10/7.
+  const startedMonday: Item = {
+    ...weekly,
+    done: [],
+    when: { kind: "recurring", rule: { freq: "weekly", weekdays: [3], start: "2026-10-05" } },
+  };
+
+  test("deleting this and following on the first real occurrence removes the item instead of leaving a 0-occurrence ghost", () => {
+    expect(deleteOccurrence([startedMonday], startedMonday.id, "2026-10-07", "future")).toEqual([]);
+  });
+
+  test("editing this and following on the first real occurrence replaces in place without a 0-occurrence head", () => {
+    const movedToTuesday: Item = {
+      ...startedMonday,
+      title: "화요 회의",
+      when: { kind: "recurring", rule: { freq: "weekly", weekdays: [2], start: "2026-10-05" } },
+    };
+
+    const updated = editOccurrence([startedMonday], startedMonday, movedToTuesday, "2026-10-07", "future", newId);
+
+    expect(updated).toEqual([
+      { ...movedToTuesday, when: { kind: "recurring", rule: { freq: "weekly", weekdays: [2], start: "2026-10-07" } } },
+    ]);
+
+    const turnedOff: Item = { ...startedMonday, when: { kind: "single", date: "2026-10-07" } };
+
+    expect(editOccurrence([startedMonday], startedMonday, turnedOff, "2026-10-07", "future", newId)).toEqual([turnedOff]);
+  });
+});

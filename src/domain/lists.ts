@@ -1,5 +1,5 @@
 // Data for the list page: every task by section, and recurring items grouped by the day they happen.
-import type { IsoDate, Weekday } from "./date";
+import { dayNumber, type IsoDate, type Weekday } from "./date";
 import { WEEKDAY_NAMES, nthWeekdayLabel, recurrenceLabel } from "./format";
 import type { Item } from "./item";
 import { expand, type Recurrence } from "./recurrence";
@@ -41,13 +41,21 @@ export function groupRecurring(items: Item[], today: IsoDate, weekStart: Weekday
     }
 
     const rule = item.when.rule;
-    const finished = rule.until !== undefined && rule.until < today;
+
+    if (ended && rule.until === undefined) {
+      continue;
+    }
+
+    const from = rule.start > today ? rule.start : today;
+    const pastUntil = rule.until !== undefined && rule.until < from;
+    const next = pastUntil ? undefined : nextOccurrence(rule, today);
+    const finished = pastUntil || (reachesEnd(rule, today) && next === undefined);
 
     if (finished !== ended) {
       continue;
     }
 
-    const entry = { item, rule: recurrenceLabel(rule), next: finished ? undefined : nextOccurrence(rule, today) };
+    const entry = { item, rule: recurrenceLabel(rule), next };
 
     for (const [key, label, order] of groupKeys(rule, weekStart)) {
       add(key, label, order, entry);
@@ -81,6 +89,17 @@ function nextOccurrence(rule: Recurrence, today: IsoDate): IsoDate | undefined {
   const from = rule.start > today ? rule.start : today;
 
   return firstOccurrence(rule, from, lookaheadDays(rule));
+}
+
+/** Whether `rule` has an end date within the lookahead window (or already passed). */
+function reachesEnd(rule: Recurrence, today: IsoDate): boolean {
+  if (rule.until === undefined) {
+    return false;
+  }
+
+  const from = rule.start > today ? rule.start : today;
+
+  return rule.until < from || dayNumber(rule.until) - dayNumber(from) <= lookaheadDays(rule);
 }
 
 export type TaskEntry = { item: Item; date: IsoDate | undefined };
@@ -122,11 +141,17 @@ export function taskSections(items: Item[], today: IsoDate): TaskSections {
     } else if (next !== undefined) {
       sections.upcoming.push({ item, date: next });
     } else if (missed.length === 0) {
-      // An endless recurring task never finishes: if no occurrence falls inside the lookahead window, keep it upcoming.
-      if (item.when.kind === "recurring" && item.when.rule.until === undefined) {
-        sections.upcoming.push({ item, date: undefined });
-      } else {
+      if (item.when.kind !== "recurring") {
         sections.done.push({ item, date: lastDate(item) });
+      } else if (!reachesEnd(item.when.rule, today)) {
+        // An endless (or beyond-lookahead) recurring task never finishes: keep it upcoming.
+        sections.upcoming.push({ item, date: undefined });
+      } else if (item.done.length > 0) {
+        const last = lastDate(item);
+
+        if (last !== undefined) {
+          sections.done.push({ item, date: last });
+        }
       }
     }
   }

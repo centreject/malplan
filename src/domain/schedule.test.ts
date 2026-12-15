@@ -56,6 +56,12 @@ describe("carriedInto", () => {
   test("nothing carries into the day it starts", () => {
     expect(carriedInto([night], "2026-10-05")).toEqual([]);
   });
+
+  test("an item ending right at midnight (0:00) does not carry into the next day", () => {
+    const untilMidnight = item("midnight", { time: { kind: "exact", start: { hour: 22, minute: 0 }, end: { hour: 0, minute: 0 } } });
+
+    expect(carriedInto([untilMidnight], "2026-10-06")).toEqual([]);
+  });
 });
 
 describe("occurrencesOn", () => {

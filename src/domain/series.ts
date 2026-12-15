@@ -1,8 +1,8 @@
 // Editing or deleting one occurrence of a recurring item: this one only, this and following, or all.
-import { addDays, type IsoDate } from "./date";
+import { addDays, dayNumber, type IsoDate } from "./date";
 import type { Item } from "./item";
 import type { Recurrence } from "./recurrence";
-import { doneKey } from "./schedule";
+import { doneKey, firstOccurrence } from "./schedule";
 
 export type SeriesScope = "this" | "future" | "all";
 
@@ -17,8 +17,17 @@ export function editOccurrence(
 ): Item[] {
   const rule = recurrenceOf(original);
 
-  if (rule === undefined || scope === "all" || (scope === "future" && date <= rule.start)) {
-    return items.map((item) => (item.id === original.id ? edited : item));
+  if (rule === undefined || scope === "all" || (scope === "future" && !hasEarlierOccurrence(rule, date))) {
+    const replacement: Item =
+      scope === "future" &&
+      rule !== undefined &&
+      edited.when.kind === "recurring" &&
+      edited.when.rule.start === rule.start &&
+      rule.start < date
+        ? { ...edited, when: { kind: "recurring", rule: { ...edited.when.rule, start: date } } }
+        : edited;
+
+    return items.map((item) => (item.id === original.id ? replacement : item));
   }
 
   if (scope === "this") {
@@ -51,7 +60,7 @@ export function deleteOccurrence(items: Item[], id: string, date: IsoDate, scope
 
   const rule = recurrenceOf(original);
 
-  if (rule === undefined || scope === "all" || (scope === "future" && date <= rule.start)) {
+  if (rule === undefined || scope === "all" || (scope === "future" && !hasEarlierOccurrence(rule, date))) {
     return items.filter((item) => item.id !== original.id);
   }
 
@@ -69,6 +78,15 @@ function carryDone(item: Omit<Item, "done">, original: Item, date: IsoDate): Ite
 
 function recurrenceOf(item: Item): Recurrence | undefined {
   return item.when.kind === "recurring" ? item.when.rule : undefined;
+}
+
+/** Whether `rule` actually occurs at least once before `date`; avoids leaving a 0-occurrence head on "future" splits. */
+function hasEarlierOccurrence(rule: Recurrence, date: IsoDate): boolean {
+  if (date <= rule.start) {
+    return false;
+  }
+
+  return firstOccurrence(rule, rule.start, dayNumber(date) - dayNumber(rule.start) - 1) !== undefined;
 }
 
 function skip(item: Item, rule: Recurrence, date: IsoDate): Item {

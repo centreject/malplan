@@ -267,3 +267,29 @@ test("an undated task given only a time becomes due today and keeps the time on 
     place: "강남역",
   });
 });
+
+describe("review fixes (2026-12-15)", () => {
+  test("changing from one time-of-day slot to another is recognized and named", () => {
+    const morningCard = cardFromItem({ ...item, time: { kind: "slot", slot: "morning" } }, today);
+    const result = applyEditCommand(morningCard, "저녁으로 바꿔", today, categories);
+
+    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.card).toMatchObject({ timeMode: "slot", slot: "dinner" });
+    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.changes).toEqual(["시간: 아침 → 저녁"]);
+  });
+
+  test("moving to the same month and day in another year is recognized and shows both years", () => {
+    const oct10 = cardFromItem({ ...item, when: { kind: "single", date: "2026-10-10" } }, today);
+    const result = applyEditCommand(oct10, "내년 10월 10일로", today, categories);
+
+    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.card.date).toBe("2027-10-10");
+    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.changes).toEqual(["날짜: 2026/10/10 → 2027/10/10"]);
+  });
+
+  test("comma-separated place and title edits stop before the comma", () => {
+    const withPlace = edit("장소는 서울역으로, 3시로 바꿔");
+    const withTitle = edit("제목은 팀 회의로, 내일로 옮겨");
+
+    expect(withPlace?.card).toMatchObject({ place: "서울역", timeMode: "exact", start: "15:00" });
+    expect(withTitle?.card).toMatchObject({ title: "팀 회의", date: "2026-10-06" });
+  });
+});

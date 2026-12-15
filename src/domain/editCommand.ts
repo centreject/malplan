@@ -2,8 +2,8 @@
 // Dates and times are computed here, as everywhere; the result goes to the edit screen before anything is saved.
 import { parseKorean } from "../parse/parseKorean";
 import { clockText, type Card, type CardKind } from "./card";
-import { addDays, dayNumber, type IsoDate } from "./date";
-import { shortDate } from "./format";
+import { addDays, dayNumber, partsOf, type IsoDate } from "./date";
+import { SLOT_NAMES, shortDate } from "./format";
 import type { Category } from "./item";
 
 export type EditResult = { card: Card; changes: string[] };
@@ -18,9 +18,9 @@ const SHIFT = /(하루|이틀|사흘|나흘|일주일|한\s*주|다음\s*주|\d{
 
 const SHIFT_DAYS = new Map([["하루", 1], ["이틀", 2], ["사흘", 3], ["나흘", 4], ["일주일", 7], ["한주", 7], ["다음주", 7]]);
 
-const PLACE = /장소(?:는|를|을)?\s*(.+?)\s*(?:으로|로)(?=\s|$)/;
+const PLACE = /장소(?:는|를|을)?\s*(.+?)\s*(?:으로|로)(?=\s|,|$)/;
 
-const TITLE = /제목(?:은|을|를)?\s*(.+?)\s*(?:으로|로)(?=\s|$)/;
+const TITLE = /제목(?:은|을|를)?\s*(.+?)\s*(?:으로|로)(?=\s|,|$)/;
 
 const NOTE = /메모(?:에|를)?\s*(.+?)\s*(?:추가|적어|넣어|남겨)/;
 
@@ -192,17 +192,27 @@ function keptEnd(card: Card, start: string): string {
   return clockText({ hour: Math.floor(end / 60), minute: end % 60 });
 }
 
-function dateText(card: Card): string {
+function formatEditDate(date: IsoDate, withYear: boolean): string {
+  return withYear ? `${partsOf(date).year}/${shortDate(date)}` : shortDate(date);
+}
+
+function dateText(card: Card, withYear: boolean): string {
   if (card.kind === "undated") {
     return "";
   }
 
-  return card.endDate === "" ? shortDate(card.date) : `${shortDate(card.date)}–${shortDate(card.endDate)}`;
+  return card.endDate === ""
+    ? formatEditDate(card.date, withYear)
+    : `${formatEditDate(card.date, withYear)}–${formatEditDate(card.endDate, withYear)}`;
 }
 
 function timeText(card: Card): string {
   if (card.timeMode === "exact") {
     return card.end === "" ? card.start : `${card.start}–${card.end}`;
+  }
+
+  if (card.timeMode === "slot") {
+    return SLOT_NAMES[card.slot];
   }
 
   return TIME_NAMES[card.timeMode];
@@ -212,9 +222,14 @@ function timeText(card: Card): string {
 function describeChanges(before: Card, after: Card, categories: Category[], changes: string[]): void {
   const nameOf = (id: string) => categories.find((c) => c.id === id)?.name ?? id;
 
+  const withYear = before.kind !== "undated" && after.kind !== "undated" && (
+    before.date.slice(0, 4) !== after.date.slice(0, 4) ||
+    (before.endDate !== "" && after.endDate !== "" && before.endDate.slice(0, 4) !== after.endDate.slice(0, 4))
+  );
+
   const pairs: [string, string, string][] = [
     ["종류", KIND_NAMES[before.kind], KIND_NAMES[after.kind]],
-    ["날짜", dateText(before), dateText(after)],
+    ["날짜", dateText(before, withYear), dateText(after, withYear)],
     ["시간", timeText(before), timeText(after)],
     ["제목", before.title, after.title],
     ["장소", before.place, after.place],

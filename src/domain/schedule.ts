@@ -98,7 +98,9 @@ export function endsNextDay(time: ItemTime): boolean {
 
 /** The day before's items that run past midnight into `date`; `date` in each is the day they started. */
 export function carriedInto(items: Item[], date: IsoDate): Occurrence[] {
-  return occurrencesOn(items, addDays(date, -1)).filter((occurrence) => endsNextDay(occurrence.item.time));
+  return occurrencesOn(items, addDays(date, -1)).filter(
+    ({ item }) => item.time.kind === "exact" && item.time.end !== undefined && minutesOf(item.time.end) > 0 && endsNextDay(item.time),
+  );
 }
 
 /** Minutes after midnight used for ordering; untimed items sort first. */
