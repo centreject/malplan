@@ -198,9 +198,22 @@ describe("guardExtraction", () => {
     expect(keptTitle("회사에서 온 전화 받기", "회사")).toBe("회사에서 온 전화 받기");
     expect(keptTitle("학교에서 빌린 책 반납", "학교")).toBe("학교에서 빌린 책 반납");
     expect(keptTitle("서울에서 부산까지 이동", "서울")).toBe("서울에서 부산까지 이동");
+    expect(keptTitle("서울에서 제주로 이동", "서울")).toBe("서울에서 제주로 이동");
+    expect(keptTitle("강남에서 출발", "강남")).toBe("강남에서 출발");
+    expect(keptTitle("병원에서 탄 약 먹기", "병원")).toBe("병원에서 탄 약 먹기");
+    // "로" that is no destination.
+    expect(keptTitle("회사에서 단체로 회식", "회사")).toBe("단체로 회식");
     // Nothing else to call it.
     expect(keptTitle("회사에서", "회사")).toBe("회사에서");
     expect(keptTitle("북한산에서 등산", "북한산")).toBe("등산");
+  });
+
+  test("a note that only shares the short title's word stays", () => {
+    const hike: Extraction = { title: "북한산에서 등산", kind: "event", category: "약속", place: "북한산", note: "등산화 챙기기" };
+
+    expect(guard("내일 북한산에서 등산. 등산화 챙기기", hike)).toMatchObject({ title: "등산", note: "등산화 챙기기" });
+    expect(guard("내일 북한산에서 등산. 등산화 챙기기", { ...hike, title: "등산" }).note).toBe("등산화 챙기기");
+    expect(guard("내일 북한산에서 등산", { ...hike, note: "북한산에서 등산" }).note).toBeUndefined();
   });
 
   test("a note that just repeats the title is dropped", () => {

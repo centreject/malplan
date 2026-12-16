@@ -166,11 +166,14 @@ export function MonthPane(props: MonthPaneProps) {
 
     if (!menuOpen) {
       document.addEventListener("pointermove", leave);
+      // By keyboard no pointer moves: the focus landing elsewhere closes it too.
+      document.addEventListener("focusin", leave);
     }
 
     return () => {
       document.removeEventListener("pointerdown", leave);
       document.removeEventListener("pointermove", leave);
+      document.removeEventListener("focusin", leave);
     };
   }, [hovered, menuOpen]);
 

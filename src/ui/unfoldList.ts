@@ -26,7 +26,10 @@ export function placeList(cell: HTMLElement): void {
     return;
   }
 
+  // 글자 크기 zooms the page: rectangles and the window are in zoomed pixels, the margin is not.
+  const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
+
   // Measured as it opens downward, its usual way.
   list.classList.remove("opens-up");
-  list.classList.toggle("opens-up", opensUp(cell.getBoundingClientRect(), list.offsetHeight + MARGIN_PX, window.innerHeight, visibleTop()));
+  list.classList.toggle("opens-up", opensUp(cell.getBoundingClientRect(), list.getBoundingClientRect().height + MARGIN_PX * zoom, window.innerHeight, visibleTop()));
 }

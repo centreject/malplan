@@ -200,7 +200,7 @@ export function parseExtraction(reply: string): Extraction | undefined {
 }
 
 /** After "X에서": where something comes from or a route starts, not where the event is ("회사에서 온 전화", "서울에서 부산까지"). */
-const FROM_PLACE = /^(?:(?:산|[가-힣]*(?:온|한|된|은|는|린|낸|던))\s|[가-힣]+(?:까지|로)(?:\s|$))/;
+const FROM_PLACE = /^(?:(?:산|준|탄|만든|[가-힣]*(?:온|한|된|은|는|린|낸|던))\s|(?:출발|[가-힣]+까지)(?:\s|$)|[가-힣]+로\s+(?:이동|출발|가기|복귀|이사|출장|여행))/;
 
 /** What may stand before the place and still leave a whole title: nothing, or who it is with ("민지랑 성수동에서 브런치"). */
 const BEFORE_PLACE = /^$|(?:랑|와|과|하고|같이|함께)\s+$/;
@@ -213,6 +213,11 @@ function withoutPlace(title: string, place: string): string {
   const after = title.slice(at + phrase.length).trim();
 
   return at === -1 || after === "" || !BEFORE_PLACE.test(before) || FROM_PLACE.test(after) ? title : before + after;
+}
+
+/** A one-word title is in many a useful note ("검진" / "검진 전 금식"), so only the same text again repeats it. */
+function repeatsTitle(note: string, title: string, input: string): boolean {
+  return note === title || note === input.trim() || (title.includes(" ") && note.includes(title));
 }
 
 /**
@@ -238,12 +243,15 @@ export function guardExtraction(
     category: named?.name ?? extraction.category,
   };
 
+  // Before the place is cut: "등산" alone would also be found in "등산화 챙기기".
+  const fullTitle = guarded.title;
+
   if (place !== undefined && place !== "" && input.includes(place) && !hasDateOrTime(place, today)) {
     guarded.place = place;
     guarded.title = withoutPlace(guarded.title, place);
   }
 
-  if (note !== undefined && !note.includes(guarded.title)) {
+  if (note !== undefined && !repeatsTitle(note, fullTitle, input)) {
     guarded.note = note;
   }
 
