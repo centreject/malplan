@@ -1010,3 +1010,31 @@ test("copyInto into a category-less target (e.g. MCP-only folder) preserves sour
   expect(merged.entities().category.find((c) => c.id === "work")?.fields.name).toBe("회사");
   expect(ids(merged)).toEqual(["i1", "m1"]);
 });
+
+test("copyInto keeps a renamed starter category whole when the target has categories but not that one", async () => {
+  const from = new MemoryBackend();
+  const a = new SyncStore(from, "A", () => 50_000);
+
+  await a.load();
+  await a.seed([
+    { entity: "category", id: "fitness", field: "name", value: "운동" },
+    { entity: "category", id: "fitness", field: "colorSlot", value: 3 },
+    { entity: "category", id: "work", field: "name", value: "회사" },
+  ]);
+  await a.set("category", "fitness", "name", "헬스장");
+
+  const to = new MemoryBackend();
+  const b = new SyncStore(to, "B", () => 60_000);
+
+  await b.load();
+  await b.set("category", "home", "name", "집");
+  await copyInto(from, to, () => 70_000);
+
+  const merged = new SyncStore(to, "B", () => 80_000);
+
+  await merged.load();
+  expect(merged.entities().category).toEqual([
+    { id: "fitness", fields: { name: "헬스장", colorSlot: 3 } },
+    { id: "home", fields: { name: "집" } },
+  ]);
+});
