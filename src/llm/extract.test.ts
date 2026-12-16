@@ -132,6 +132,11 @@ function guard(input: string, extraction: Extraction, list: Category[] = categor
   return guardExtraction(extraction, input, cardFromParse(parseKorean(input, today), today, list), list, today);
 }
 
+/** The guarded title when the model keeps the whole sentence as the title. */
+function keptTitle(sentence: string, place?: string): string {
+  return guard(`내일 ${sentence}`, { title: sentence, kind: "event", category: "약속", place }).title;
+}
+
 describe("guardExtraction", () => {
   test("a title still carrying dates or times falls back to the rule title", () => {
     const input = "내일 오후 3시 팀 회의";
@@ -171,6 +176,31 @@ describe("guardExtraction", () => {
 
   test("a place that is really a date or time is dropped", () => {
     expect(guard("월요일 오전 9시 주간 회의", { title: "주간 회의", kind: "event", category: "회사", place: "월요일 오전 9시" }).place).toBeUndefined();
+  });
+
+  test("the place is not said again in the title, whether the model or the rules wrote it", () => {
+    const input = "목요일 점심 회사에서 피자 약속";
+    const pizza: Extraction = { title: "회사에서 피자 약속", kind: "event", category: "회사", place: "회사" };
+
+    expect(guard(input, pizza)).toMatchObject({ title: "피자 약속", place: "회사" });
+    // A date left in the model's title brings back the rules' title, which still says the place.
+    expect(guard(input, { ...pizza, title: "목요일 회사에서 피자 약속" })).toMatchObject({ title: "피자 약속", place: "회사" });
+    expect(guard("내일 민지랑 성수동에서 브런치", { title: "민지랑 성수동에서 브런치", kind: "event", category: "약속", place: "성수동" }).title).toBe("민지랑 브런치");
+  });
+
+  test("the title keeps a place it needs", () => {
+    // No place field to say it instead, or not "에서".
+    expect(keptTitle("회사에서 피자 약속")).toBe("회사에서 피자 약속");
+    expect(keptTitle("한강 러닝", "한강")).toBe("한강 러닝");
+    // Part of a longer place.
+    expect(keptTitle("회사 앞 김밥집에서 모임", "김밥집")).toBe("회사 앞 김밥집에서 모임");
+    // Where it comes from or starts.
+    expect(keptTitle("회사에서 온 전화 받기", "회사")).toBe("회사에서 온 전화 받기");
+    expect(keptTitle("학교에서 빌린 책 반납", "학교")).toBe("학교에서 빌린 책 반납");
+    expect(keptTitle("서울에서 부산까지 이동", "서울")).toBe("서울에서 부산까지 이동");
+    // Nothing else to call it.
+    expect(keptTitle("회사에서", "회사")).toBe("회사에서");
+    expect(keptTitle("북한산에서 등산", "북한산")).toBe("등산");
   });
 
   test("a note that just repeats the title is dropped", () => {

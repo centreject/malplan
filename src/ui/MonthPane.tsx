@@ -25,6 +25,8 @@ type MonthPaneProps = {
   holidays: Map<IsoDate, string>;
   /** Items listed per cell before "+n". */
   cellCapacity: number;
+  /** The right-click menu is open: an unfolded list stays under it. */
+  menuOpen: boolean;
   tabs: CalendarTab[];
   activeTab: string;
   onTab: (id: string) => void;
@@ -58,6 +60,7 @@ export function MonthPane(props: MonthPaneProps) {
   const [dragged, setDragged] = useState<string>();
   const openMenu = useContext(ItemMenu);
   const openDayMenu = useContext(DayMenu);
+  const { menuOpen } = props;
   const grid = useRef<HTMLDivElement>(null);
   const rows = useRowsThatFit(grid);
   const limit = Math.min(props.cellCapacity, rows ?? props.cellCapacity);
@@ -118,13 +121,14 @@ export function MonthPane(props: MonthPaneProps) {
     }
 
     const unpin = (event: Event) => {
-      if (!(event.target instanceof Element && event.target.closest(`[data-date="${pinned}"]`))) {
+      if (!(event.target instanceof Element && event.target.closest(`[data-date="${pinned}"], .context-menu`))) {
         setPinned(undefined);
       }
     };
 
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      // With the right-click menu open, Escape closes only the menu.
+      if (event.key === "Escape" && !menuOpen) {
         setPinned(undefined);
       }
     };
@@ -136,7 +140,39 @@ export function MonthPane(props: MonthPaneProps) {
       document.removeEventListener("pointerdown", unpin);
       document.removeEventListener("keydown", escape);
     };
-  }, [pinned]);
+  }, [pinned, menuOpen]);
+
+  // The pointer left the list for the right-click menu without closing it (see onMouseLeave). Once the menu is gone,
+  // the list closes as soon as the pointer moves anywhere else; a press elsewhere closes both.
+  useEffect(() => {
+    if (hovered === undefined) {
+      return;
+    }
+
+    const leave = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(`[data-date="${hovered}"], .context-menu`)) {
+        return;
+      }
+
+      setHovered(undefined);
+
+      // Escape in the menu gives the focus back to the item, which alone would keep the list open.
+      if (document.activeElement?.closest(`[data-date="${hovered}"]`)) {
+        setDismissed(hovered);
+      }
+    };
+
+    document.addEventListener("pointerdown", leave);
+
+    if (!menuOpen) {
+      document.addEventListener("pointermove", leave);
+    }
+
+    return () => {
+      document.removeEventListener("pointerdown", leave);
+      document.removeEventListener("pointermove", leave);
+    };
+  }, [hovered, menuOpen]);
 
   return (
     <section className={`pane pane-month tab-frame ${tabColor}`} aria-label="이번 달 할 일">
@@ -291,7 +327,10 @@ export function MonthPane(props: MonthPaneProps) {
                 }
               }}
               // The list is inside the cell, so this fires only once the pointer leaves both (and the list's margin).
-              onMouseLeave={() => setHovered(undefined)}
+              // The right-click menu opens under the pointer, which is no leaving.
+              onMouseLeave={() => {
+                if (!menuOpen) setHovered(undefined);
+              }}
               onClick={() => {
                 props.onSelect(date);
                 setDismissed(undefined);
@@ -375,7 +414,11 @@ export function MonthPane(props: MonthPaneProps) {
                           event.stopPropagation();
                           props.onEdit(item, date);
                         }}
-                        onContextMenu={(event) => openMenu(event, item, date)}
+                        onContextMenu={(event) => {
+                          // A list opened by keyboard focus loses it to the menu.
+                          setHovered(date);
+                          openMenu(event, item, date);
+                        }}
                       >
                         <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
                         <span className="month-item-time num">{startLabel(item.time)}</span>

@@ -199,10 +199,26 @@ export function parseExtraction(reply: string): Extraction | undefined {
   return newCategory === undefined || newCategory === "" ? undefined : { ...extraction, category: newCategory };
 }
 
+/** After "X에서": where something comes from or a route starts, not where the event is ("회사에서 온 전화", "서울에서 부산까지"). */
+const FROM_PLACE = /^(?:(?:산|[가-힣]*(?:온|한|된|은|는|린|낸|던))\s|[가-힣]+(?:까지|로)(?:\s|$))/;
+
+/** What may stand before the place and still leave a whole title: nothing, or who it is with ("민지랑 성수동에서 브런치"). */
+const BEFORE_PLACE = /^$|(?:랑|와|과|하고|같이|함께)\s+$/;
+
+/** The title without "<place>에서", which the place field already says: "회사에서 피자 약속" → "피자 약속". */
+function withoutPlace(title: string, place: string): string {
+  const phrase = `${place}에서 `;
+  const at = title.indexOf(phrase);
+  const before = title.slice(0, Math.max(at, 0));
+  const after = title.slice(at + phrase.length).trim();
+
+  return at === -1 || after === "" || !BEFORE_PLACE.test(before) || FROM_PLACE.test(after) ? title : before + after;
+}
+
 /**
  * Rules overrule the model where they are surer: a title still holding dates, a task ending,
  * a category named in the sentence,
- * a place the sentence never mentions (or that is a date), a note that repeats the title.
+ * a place the sentence never mentions (or that is a date), a title or a note that repeats what another field says.
  */
 export function guardExtraction(
   extraction: Extraction,
@@ -224,6 +240,7 @@ export function guardExtraction(
 
   if (place !== undefined && place !== "" && input.includes(place) && !hasDateOrTime(place, today)) {
     guarded.place = place;
+    guarded.title = withoutPlace(guarded.title, place);
   }
 
   if (note !== undefined && !note.includes(guarded.title)) {

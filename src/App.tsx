@@ -788,6 +788,7 @@ export default function App() {
             categories={categories}
             holidays={holidays}
             cellCapacity={3}
+            menuOpen={menu !== undefined}
             tabs={tabs}
             activeTab={liveTab}
             onTab={chooseTab}
