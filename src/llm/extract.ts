@@ -251,7 +251,7 @@ export function guardExtraction(
     guarded.title = withoutPlace(guarded.title, place);
   }
 
-  if (note !== undefined && !repeatsTitle(note, fullTitle, input)) {
+  if (note !== undefined && note !== guarded.title && !repeatsTitle(note, fullTitle, input)) {
     guarded.note = note;
   }
 

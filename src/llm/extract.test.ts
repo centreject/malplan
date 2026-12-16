@@ -214,6 +214,7 @@ describe("guardExtraction", () => {
     expect(guard("내일 북한산에서 등산. 등산화 챙기기", hike)).toMatchObject({ title: "등산", note: "등산화 챙기기" });
     expect(guard("내일 북한산에서 등산. 등산화 챙기기", { ...hike, title: "등산" }).note).toBe("등산화 챙기기");
     expect(guard("내일 북한산에서 등산", { ...hike, note: "북한산에서 등산" }).note).toBeUndefined();
+    expect(guard("내일 북한산에서 등산", { ...hike, note: "등산" }).note).toBeUndefined();
   });
 
   test("a note that just repeats the title is dropped", () => {
