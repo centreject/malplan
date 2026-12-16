@@ -1,5 +1,5 @@
 import { ChevronDown, Plus } from "lucide-react";
-import { Fragment, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { DayMenu, ItemMenu } from "./ContextMenu";
 import { addDays, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { categoryClass } from "../domain/categories";
@@ -11,6 +11,7 @@ import { ItemMark, PaneHeader } from "./parts";
 import { MonthPicker } from "./MonthPicker";
 import { CategoryChecklist } from "./TabEditor";
 import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { placeList } from "./unfoldList";
 
 type MonthPaneProps = {
   year: number;
@@ -71,6 +72,11 @@ export function MonthPane(props: MonthPaneProps) {
   const [focused, setFocused] = useState<IsoDate>();
   const firstOfMonth = cells.find((date) => partsOf(date).month === props.month) ?? cells[0];
   const tabStop = [focused, props.selected].find((date) => date !== undefined && cells.includes(date)) ?? firstOfMonth;
+
+  // After every render: the list may have opened, or an open one gained or lost items.
+  useLayoutEffect(() => {
+    grid.current?.querySelectorAll<HTMLElement>(".month-cell.is-unfolded").forEach(placeList);
+  });
 
   /** ←/→ a day, ↑/↓ a week, within the days shown. */
   const moveFocus = (event: React.KeyboardEvent<HTMLElement>, date: IsoDate) => {
@@ -241,6 +247,9 @@ export function MonthPane(props: MonthPaneProps) {
               role="gridcell"
               tabIndex={date === tabStop ? 0 : -1}
               onFocus={(event) => {
+                // Keyboard focus opens the list by CSS alone.
+                placeList(event.currentTarget);
+
                 if (event.target === event.currentTarget) setFocused(date);
               }}
               className={[
