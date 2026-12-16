@@ -15,6 +15,9 @@ function visibleTop(): number {
   return bar !== null && getComputedStyle(bar).position === "sticky" ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
 }
 
+/** The invisible margin around the list (.month-full::before): past the window's bottom it gives the page a scrollbar. */
+const MARGIN_PX = 16;
+
 /** Points a day cell's unfolded full list to the side of the window it fits in. */
 export function placeList(cell: HTMLElement): void {
   const list = cell.querySelector<HTMLElement>(".month-full");
@@ -25,5 +28,5 @@ export function placeList(cell: HTMLElement): void {
 
   // Measured as it opens downward, its usual way.
   list.classList.remove("opens-up");
-  list.classList.toggle("opens-up", opensUp(cell.getBoundingClientRect(), list.offsetHeight, window.innerHeight, visibleTop()));
+  list.classList.toggle("opens-up", opensUp(cell.getBoundingClientRect(), list.offsetHeight + MARGIN_PX, window.innerHeight, visibleTop()));
 }
