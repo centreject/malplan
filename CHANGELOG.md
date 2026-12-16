@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.34 (2026-12-16)
+
+- The full list of a crowded day has no scrollbars any more (0.2.33 gave every one of them two), and opens upward when it does not fit below. Moving the pointer slightly off it no longer closes it. Escape closes a list opened by keyboard, Enter or Space opens it again.
+- Sync: what one PC compacted away no longer comes back from another PC's older snapshot, and an item is not lost when two PCs replace Drive's snapshot at the same moment. A PC with a fast clock no longer makes the others compact and upload again and again.
+- Merging folders keeps a renamed starter category; before, it lost its colour and order and disappeared.
+- MCP: a finished call's lock can no longer come back and hold up the next calls.
+- An item restored from a backup or an .ics file no longer picks up fields and done marks left from before it was deleted. An edit made while the board loads is not overwritten.
+- Dates with an impossible year are refused before saving.
+- Parser: "매주 월요일 수, 금", "매주 월요일에", "매주 월요일마다" and "매주 월요일 3시가 아니라 4시" are read. "30분 뒤" after a clock time or on another day is not counted from now. A range ending on a day that does not exist ("2월 20일~29일") is marked "날짜 확인". "세일 후" and "이달 후" are no dates. "저녁에" leaves the title.
+- 말로 고치기: clearing the place or the note leaves the other one alone.
+- The morning "밀린 할 일" summary leaves out tasks whose reminder is off.
+- A shortcut taken by another program goes back to the previous one even if the settings window is closed meanwhile. Restarting the local AI no longer stops the new server.
+- Narrow and short windows: the category filter and the month, year and week pickers stay inside the window, and the sentence input stays above an open list.
+- A development build keeps its Google sign-in and API keys apart from the installed app's.
+
 ## 0.2.33 (2026-12-15)
 
 - Sync: a damaged snapshot is never uploaded to Drive or written over a good one, and two PCs updating the snapshot at once merge it. A file missing on Drive is uploaded again. Compaction counts devices whose log is already pruned. The app and the MCP server no longer share a temp file name, and MCP servers on one PC take turns more safely.
