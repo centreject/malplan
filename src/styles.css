@@ -1320,9 +1320,7 @@ ul {
   inset: auto -1px -1px auto;
 }
 
-.month-cell.is-unfolded .month-full,
-.month-cell:not(.is-dismissed):focus-visible .month-full,
-.month-cell:not(.is-dismissed):has(:focus-visible) .month-full {
+.month-cell.is-unfolded .month-full {
   display: grid;
 }
 
