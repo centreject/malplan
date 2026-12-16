@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.36 (2026-12-16)
+
+- Keyboard: Tab moves from a crowded day in the month view into its full list, item by item; before, the list closed and the focus was lost. Escape in the list closes it and goes back to the day.
+
 ## 0.2.35 (2026-12-16)
 
 - AI titles no longer repeat the place: "목요일 점심 회사에서 피자 약속" is "피자 약속" at 회사. The place stays in the title where it says where something comes from or starts ("회사에서 온 전화", "서울에서 부산까지 이동").
