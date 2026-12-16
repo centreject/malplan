@@ -406,7 +406,9 @@ export function mergeSnapshots(localText: string | undefined, remoteText: string
     seen.set(device, Math.max(seen.get(device) ?? -Infinity, ts));
   }
 
-  const folded = new Map(applyChanges(loadState(local, localOnly.filter(isReal)), remote.entities));
+  // Starter defaults seeded into a fresh folder are only categories/tabs (ts < DEFAULTS_BEFORE), never items.
+  const localOnlyReal = localOnly.filter((c) => isReal(c) || c.entity === "item");
+  const folded = new Map(applyChanges(loadState(local, localOnlyReal), remote.entities));
   const purged = purgedTombstones(local.entities, remote.entities);
 
   // When one side already purged a deleted entity's fields after all watermarks passed its tombstone, do not bring
