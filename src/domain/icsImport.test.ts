@@ -276,7 +276,8 @@ describe("malplan's own time on round-trip (review 2026-12-10)", () => {
   });
 
   test("a bare @malplan UID falls back to a non-empty generated id instead of an empty string", () => {
-    const parsed = parseIcs(calendar("UID:@malplan", "DTSTART;VALUE=DATE:20261118"), "Asia/Seoul", "c");
+    const bare = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:@malplan\r\nSUMMARY:회의\r\nDTSTART;VALUE=DATE:20261118\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    const parsed = parseIcs(bare, "Asia/Seoul", "c");
 
     expect(parsed.items[0]?.id).toBe("ics-0-회의");
   });
