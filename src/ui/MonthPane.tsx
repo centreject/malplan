@@ -68,6 +68,8 @@ export function MonthPane(props: MonthPaneProps) {
   // until the day is clicked again, somewhere else is clicked, or Escape. The same rules as the missed-dates popup.
   const [pinned, setPinned] = useState<IsoDate>();
   const [hovered, setHovered] = useState<IsoDate>();
+  /** The day the keyboard focus is in, the cell or an item of its list. CSS :focus-visible alone hid the list halfway through a Tab into it. */
+  const [keyed, setKeyed] = useState<IsoDate>();
   /** Keyboard-focused cell dismissed via Escape: hides its unfolded list until focus leaves or the cell is activated. */
   const [dismissed, setDismissed] = useState<IsoDate>();
   /** The day an item is being dragged over. */
@@ -288,13 +290,13 @@ export function MonthPane(props: MonthPaneProps) {
               role="gridcell"
               tabIndex={date === tabStop ? 0 : -1}
               onFocus={(event) => {
-                // Keyboard focus opens the list by CSS alone.
-                placeList(event.currentTarget);
+                if (event.target.matches(":focus-visible")) setKeyed(date);
 
                 if (event.target === event.currentTarget) setFocused(date);
               }}
               onBlur={(event) => {
-                if (dismissed === date && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+                  setKeyed(undefined);
                   setDismissed(undefined);
                 }
               }}
@@ -303,8 +305,7 @@ export function MonthPane(props: MonthPaneProps) {
                 outside ? "is-outside" : "",
                 date === props.today ? "is-today" : "",
                 date === props.selected ? "is-selected" : "",
-                occurrences.length > limit && (date === pinned || date === hovered) ? "is-unfolded" : "",
-                date === dismissed ? "is-dismissed" : "",
+                occurrences.length > limit && (date === pinned || date === hovered || (date === keyed && date !== dismissed)) ? "is-unfolded" : "",
                 date === dropOn ? "is-drop" : "",
               ].join(" ")}
               data-date={date}
@@ -347,6 +348,8 @@ export function MonthPane(props: MonthPaneProps) {
                   setPinned(undefined);
                   setHovered(undefined);
                   setDismissed(date);
+                  // From an item of the list, which is about to hide, back to its day.
+                  event.currentTarget.focus();
 
                   return;
                 }
