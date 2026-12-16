@@ -1,5 +1,5 @@
 import { ChevronDown, Plus } from "lucide-react";
-import { Fragment, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { DayMenu, ItemMenu } from "./ContextMenu";
 import { addDays, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { categoryClass } from "../domain/categories";
@@ -11,6 +11,7 @@ import { ItemMark, PaneHeader } from "./parts";
 import { MonthPicker } from "./MonthPicker";
 import { CategoryChecklist } from "./TabEditor";
 import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { placeList } from "./unfoldList";
 
 type MonthPaneProps = {
   year: number;
@@ -73,6 +74,11 @@ export function MonthPane(props: MonthPaneProps) {
   const [focused, setFocused] = useState<IsoDate>();
   const firstOfMonth = cells.find((date) => partsOf(date).month === props.month) ?? cells[0];
   const tabStop = [focused, props.selected].find((date) => date !== undefined && cells.includes(date)) ?? firstOfMonth;
+
+  // After every render: the list may have opened, or an open one gained or lost items.
+  useLayoutEffect(() => {
+    grid.current?.querySelectorAll<HTMLElement>(".month-cell.is-unfolded").forEach(placeList);
+  });
 
   /** ←/→ a day, ↑/↓ a week, within the days shown. */
   const moveFocus = (event: React.KeyboardEvent<HTMLElement>, date: IsoDate) => {
@@ -243,6 +249,9 @@ export function MonthPane(props: MonthPaneProps) {
               role="gridcell"
               tabIndex={date === tabStop ? 0 : -1}
               onFocus={(event) => {
+                // Keyboard focus opens the list by CSS alone.
+                placeList(event.currentTarget);
+
                 if (event.target === event.currentTarget) setFocused(date);
               }}
               onBlur={(event) => {
@@ -353,30 +362,28 @@ export function MonthPane(props: MonthPaneProps) {
                 ))}
               </ul>
               {occurrences.length > limit && (
-                <div className="month-full">
-                  <ul className="month-full-list" aria-label={`${month}월 ${day}일 전체`}>
-                    {occurrences.map(({ item, done }) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className={`month-item item-open ${done ? "is-done" : ""}`}
-                          draggable
-                          onDragStart={(event) => startDrag(event, item.id, date)}
-                          onClick={(event) => {
-                            // The cell around it would pin or unpin its full list too.
-                            event.stopPropagation();
-                            props.onEdit(item, date);
-                          }}
-                          onContextMenu={(event) => openMenu(event, item, date)}
-                        >
-                          <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
-                          <span className="month-item-time num">{startLabel(item.time)}</span>
-                          <span className="month-item-title">{item.title}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <ul className="month-full" aria-label={`${month}월 ${day}일 전체`}>
+                  {occurrences.map(({ item, done }) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className={`month-item item-open ${done ? "is-done" : ""}`}
+                        draggable
+                        onDragStart={(event) => startDrag(event, item.id, date)}
+                        onClick={(event) => {
+                          // The cell around it would pin or unpin its full list too.
+                          event.stopPropagation();
+                          props.onEdit(item, date);
+                        }}
+                        onContextMenu={(event) => openMenu(event, item, date)}
+                      >
+                        <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
+                        <span className="month-item-time num">{startLabel(item.time)}</span>
+                        <span className="month-item-title">{item.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           );

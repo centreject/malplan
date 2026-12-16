@@ -1290,51 +1290,40 @@ ul {
   font-size: 11px;
 }
 
-/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard.
-   Keep overflow visible here so ::before's -16px hover cushion stays outside and never inflates scrollbars. */
+/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard. */
 .month-full {
   position: absolute;
   inset: -1px -1px auto;
   z-index: 2;
   display: none;
+  gap: 3px;
   min-width: 180px;
+  padding: 30px 8px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 16%, transparent);
 }
 
-.month-full-list {
-  display: grid;
-  gap: 3px;
-  max-height: 260px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 30px 8px 8px;
-  list-style: none;
-}
-
-/* Right-align the last two columns and open upward on the last two week rows so narrow/short viewports never clip. */
+/* The last two columns would run past the right edge. */
 .month-week .month-cell:nth-last-child(-n+2) .month-full {
   inset: -1px -1px auto auto;
 }
 
-.month-week:nth-last-child(-n+2) .month-full {
+/* No room below in the window (see unfoldList.ts). */
+.month-full.opens-up {
   inset: auto -1px -1px;
-}
-
-.month-week:nth-last-child(-n+2) .month-full-list {
   padding: 8px;
 }
 
-.month-week:nth-last-child(-n+2) .month-cell:nth-last-child(-n+2) .month-full {
+.month-week .month-cell:nth-last-child(-n+2) .month-full.opens-up {
   inset: auto -1px -1px auto;
 }
 
 .month-cell.is-unfolded .month-full,
 .month-cell:not(.is-dismissed):focus-visible .month-full,
 .month-cell:not(.is-dismissed):has(:focus-visible) .month-full {
-  display: block;
+  display: grid;
 }
 
 /* ───────── Theme signatures ───────── */
