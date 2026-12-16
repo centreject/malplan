@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.35 (2026-12-16)
+
+- AI titles no longer repeat the place: "목요일 점심 회사에서 피자 약속" is "피자 약속" at 회사. The place stays in the title where it says where something comes from or starts ("회사에서 온 전화", "서울에서 부산까지 이동").
+- A note that only shares a word with a one-word title ("등산" / "등산화 챙기기") is kept.
+- The right-click menu on an item in a crowded day's full list leaves the list open.
+- The full list near the window's bottom no longer gives the window a scrollbar, and opens to the side where it fits at larger text sizes too.
+
 ## 0.2.34 (2026-12-16)
 
 - The full list of a crowded day has no scrollbars any more (0.2.33 gave every one of them two), and opens upward when it does not fit below. Moving the pointer slightly off it no longer closes it. Escape closes a list opened by keyboard, Enter or Space opens it again.
