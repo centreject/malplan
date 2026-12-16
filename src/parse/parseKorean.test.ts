@@ -1343,3 +1343,20 @@ describe("v0.2.33 post-merge regression fixes (2026-12-16)", () => {
     });
   });
 });
+
+describe("PR #24 review (2026-12-16)", () => {
+  test.each([
+    ["한 개월 뒤 검진", "2026-11-05", "검진"],
+    ["두 개월 후 만기", "2026-12-05", "만기"],
+    ["세 개월 뒤 점검", "2027-01-05", "점검"],
+    ["두 년 뒤 갱신", "2028-10-05", "갱신"],
+    ["한 달 뒤 검진", "2026-11-05", "검진"],
+    ["두 주 뒤 회의", "2026-10-19", "회의"],
+  ])("%s: native numbers count months and years too", (text, date, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date: single(date), rest, flags: [] });
+  });
+
+  test.each(["세일 후 정산", "네일 후 정산", "이달 후 정리"])("%s is a noun, not a count", (text) => {
+    expect(parseKorean(text, today)).toEqual({ rest: text, flags: [] });
+  });
+});

@@ -58,11 +58,11 @@ const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
   // Not "하루 전날" ("the day before") nor compounds like "정월대보름 후에".
   [/(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\s*(?:뒤|후|전(?!날)|있다가))/g, (word) => `${DAY_COUNT.get(word) ?? 0}일`],
   [/(?<![가-힣])일주일(?=\s*(?:뒤|후|전(?!날)|있다가))/g, () => "1주"],
-  // Native numbers count 달/주 ("한 달 뒤", "두 주 후"); sino numbers count 년/개월/주/일 ("삼일 후", "일 년 뒤").
+  // Native numbers count 년/개월/달/주 ("한 달 뒤", "두 개월 후"), never 일; sino numbers 년/개월/주/일 ("삼일 후", "일 년 뒤").
   // Separating them keeps "세일 후", "네일 후", "한일 전", and "이달 후" untouched; "이 일 후에" stays untouched too.
   [
     new RegExp(
-      `(?<![가-힣])(?:(${NATIVE_WORD})\\s*(달|주)|(?:(${SINO})|(일)\\s+(?=년))(년|개월|주|일))(?=\\s*(?:(?:\\d+|${NATIVE_WORD}|${SINO})\\s*(?:년|개월|달|주|일)\\s*)*(?:뒤|후|전(?!날)|있다가))`,
+      `(?<![가-힣])(?:(${NATIVE_WORD})\\s*(년|개월|달|주)|(?:(${SINO})|(일)\\s+(?=년))(년|개월|주|일))(?=\\s*(?:(?:\\d+|${NATIVE_WORD}|${SINO})\\s*(?:년|개월|달|주|일)\\s*)*(?:뒤|후|전(?!날)|있다가))`,
       "g",
     ),
     (_, native = "", nativeUnit = "", sino = "", one = "", sinoUnit = "") =>

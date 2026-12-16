@@ -1598,7 +1598,9 @@ ul {
   color: var(--accent);
 }
 
-/* Clamp anchored popovers inside the remaining viewport space when both above and below are shorter than the list. */
+/* A short window has room for the whole list neither below nor above its button: there it shrinks to the room left and
+   scrolls. Needs `height: auto` on the popover (the browser's own fit-content would not shrink), and to be among the
+   first five fallbacks: Chromium tries no more. */
 @position-try --pop-clamp-below {
   inset: anchor(bottom) auto 12px anchor(left);
   margin: 6px 0 0;
@@ -1611,46 +1613,14 @@ ul {
   min-height: 160px;
 }
 
-@position-try --pop-clamp-below-end {
-  inset: anchor(bottom) anchor(right) 12px auto;
-  margin: 6px 0 0;
-  min-height: 160px;
-}
-
-@position-try --pop-clamp-above-end {
-  inset: 12px anchor(right) anchor(top) auto;
-  margin: 0 0 6px;
-  min-height: 160px;
-}
-
-@position-try --pop-clamp-viewport {
-  inset: 12px auto auto anchor(left);
-  margin: 0;
-  max-height: calc(100vh - 24px);
-}
-
-@position-try --pop-clamp-viewport-end {
-  inset: 12px 12px auto auto;
-  margin: 0;
-  max-height: calc(100vh - 24px);
-}
-
 /* Anchored under the filter button; the browser centres it if anchors are unsupported. */
 .all-filter {
   position-anchor: --all-filter;
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks:
-    flip-block,
-    flip-inline,
-    flip-block flip-inline,
-    --pop-clamp-below,
-    --pop-clamp-above,
-    --pop-clamp-below-end,
-    --pop-clamp-above-end,
-    --pop-clamp-viewport,
-    --pop-clamp-viewport-end;
+  height: auto;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --pop-clamp-below, --pop-clamp-above;
   margin: 6px 0 0;
   min-width: 180px;
   max-height: calc(100vh - 24px);
@@ -3122,16 +3092,8 @@ ul {
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks:
-    flip-block,
-    flip-inline,
-    flip-block flip-inline,
-    --pop-clamp-below,
-    --pop-clamp-above,
-    --pop-clamp-below-end,
-    --pop-clamp-above-end,
-    --pop-clamp-viewport,
-    --pop-clamp-viewport-end;
+  height: auto;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --pop-clamp-below, --pop-clamp-above;
   width: 248px;
   max-height: calc(100vh - 24px);
   overflow-y: auto;

@@ -305,6 +305,8 @@ export function MonthPane(props: MonthPaneProps) {
                     event.preventDefault();
                   }
 
+                  // Opens a list closed with Escape again.
+                  setDismissed(undefined);
                   props.onSelect(date);
                 }
 
