@@ -35,11 +35,9 @@ export function UpdateNotice({ suppressed = false }: UpdateNoticeProps) {
   }, [find]);
 
   // An install failure shown inline inside SettingsDialog (AboutSettings) should not pop up again when Settings closes.
-  useEffect(() => {
-    if (suppressed && state.phase === "failed" && state.action === "install") {
-      setAcknowledged(state);
-    }
-  }, [suppressed, state]);
+  if (suppressed && state.phase === "failed" && state.action === "install" && acknowledged !== state) {
+    setAcknowledged(state);
+  }
 
   const show =
     !suppressed &&

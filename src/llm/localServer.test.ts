@@ -333,7 +333,7 @@ describe("createLocalServer", () => {
 
   it("a stale start() rejection or late spawn never clobbers a newer server, and an orphan late spawn is stopped", async () => {
     const f = fake("started", 0);
-    let failFirst: (error: Error) => void = () => {};
+    let failFirst: ((error: Error) => void) | undefined;
     let attempt = 0;
 
     const server = createLocalServer(
@@ -360,12 +360,12 @@ describe("createLocalServer", () => {
     await server.ensure();
     expect(server.status()).toBe("ready");
 
-    failFirst(new Error("old spawn failed"));
+    failFirst?.(new Error("old spawn failed"));
     await expect(first).rejects.toThrow("old spawn failed");
     expect(server.status()).toBe("ready");
 
     // Late spawn with no replacement ensure() cleans up its orphan process.
-    let resolveOrphan: (conn: Connection) => void = () => {};
+    let resolveOrphan: ((conn: Connection) => void) | undefined;
     const f2 = fake("started", 0);
 
     const orphanServer = createLocalServer(
@@ -382,7 +382,7 @@ describe("createLocalServer", () => {
     const orphan = orphanServer.ensure();
 
     await orphanServer.stop();
-    resolveOrphan(CONNECTION);
+    resolveOrphan?.(CONNECTION);
     await expect(orphan).rejects.toThrow("중지");
     expect(orphanServer.status()).toBe("off");
     expect(f2.calls).toEqual(["stop", "stop"]);
