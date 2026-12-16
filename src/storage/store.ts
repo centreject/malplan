@@ -1,4 +1,4 @@
-import { compact, loadState } from "./compact";
+import { compact, loadState, TOMBSTONE_KEEP_MS } from "./compact";
 import { applyChanges, cellKey, emptyState, groupEntities, materialize, tombstoneOf, type Entities, type State } from "./merge";
 import { DELETED, emptySnapshot, parseLog, parseSnapshot, type Change, type EntityKind, type Json, type ParsedSnapshot, type Snapshot } from "./schema";
 
@@ -61,6 +61,16 @@ const ACTIVE_WITHIN_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULTS_BEFORE = 1000;
 
 const isReal = (change: Change) => change.ts >= DEFAULTS_BEFORE;
+
+/**
+ * `changes` without the starter categories and tabs nobody edited. One with any real edit keeps its default fields
+ * too: a renamed category without its colour and order cannot be read. Items are never defaults.
+ */
+function withoutUntouchedDefaults(changes: readonly Change[]): Change[] {
+  const edited = new Set(changes.flatMap((c) => (isReal(c) ? [`${c.entity}\t${c.id}`] : [])));
+
+  return changes.filter((c) => c.entity === "item" || edited.has(`${c.entity}\t${c.id}`));
+}
 
 /** How long a device keeps its own folded log entries before pruning them. */
 export const PRUNE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -353,8 +363,8 @@ async function readLogs(backend: Backend, errors: string[], files = new Map<stri
  * Into a folder with data: everything the source holds, its snapshot and the log lines not yet in it, is folded into the
  * target's snapshot; no log is copied. The target keeps its own watermarks, so its logs are read exactly as before
  * (a device's lines there are not skipped, and lines it had folded and pruned are not replayed); a device only the
- * source knew keeps the source's. First-run defaults are left out: their ids are fixed, so they would otherwise undo
- * the target's renames and bring back what it deleted.
+ * source knew keeps the source's. First-run defaults nobody edited are left out: their ids are fixed, so they would
+ * otherwise bring back what the target deleted.
  */
 export async function copyInto(from: Backend, to: Backend, now: () => number = Date.now): Promise<void> {
   const errors: string[] = [];
@@ -386,7 +396,7 @@ export async function copyInto(from: Backend, to: Backend, now: () => number = D
   // Log lines the source snapshot already folded are skipped, as load() does: replaying them would bring back an
   // entity whose tombstone the source has since purged. Keep untouched starter categories only when the target never held any.
   const sourceState = [...loadState(source, [...sourceLogs.values()].flat()).values()];
-  const sourceChanges = targetHasCategory ? sourceState.filter(isReal) : sourceState;
+  const sourceChanges = targetHasCategory ? withoutUntouchedDefaults(sourceState) : sourceState;
   const folded = applyChanges(applyChanges(emptyState, target.entities), sourceChanges);
 
   const merged: Snapshot = {
@@ -420,9 +430,7 @@ export function mergeSnapshots(localText: string | undefined, remoteText: string
     seen.set(device, Math.max(seen.get(device) ?? -Infinity, ts));
   }
 
-  // Starter defaults seeded into a fresh folder are only categories/tabs (ts < DEFAULTS_BEFORE), never items.
-  const localOnlyReal = localOnly.filter((c) => isReal(c) || c.entity === "item");
-  const folded = new Map(applyChanges(loadState(local, localOnlyReal), remote.entities));
+  const folded = new Map(applyChanges(loadState(local, withoutUntouchedDefaults(localOnly)), remote.entities));
   const purged = purgedTombstones(local.entities, remote.entities);
 
   // When one side already purged a deleted entity's fields after all watermarks passed its tombstone, do not bring
@@ -466,11 +474,24 @@ function purgedTombstones(...entityLists: readonly (readonly Change[])[]): Map<s
   return purged;
 }
 
-/** Whether `newer` supersedes `older`: same or later compaction and every watermark at least as high. */
+/**
+ * Whether `newer` can replace `older` without losing anything: same or later compaction, every watermark at least as
+ * high, and each change `older` holds still there, overridden or purged. The watermarks alone do not say so: lines
+ * merged in from a folder switch sit below them, and another PC's upload at the same moment may not have them.
+ * A change with no trace left counts as purged only once it is older than a tombstone is kept.
+ */
 export function snapshotCovers(newer: Snapshot, older: Snapshot): boolean {
   if (newer.compactedAt < older.compactedAt) return false;
 
-  return Object.entries(older.seen).every(([device, ts]) => (newer.seen[device] ?? -Infinity) >= ts);
+  if (!Object.entries(older.seen).every(([device, ts]) => (newer.seen[device] ?? -Infinity) >= ts)) return false;
+
+  const state = applyChanges(emptyState, newer.entities);
+  const deletedAt = new Map([...groupEntities(state)].map(([key, cells]) => [key, tombstoneOf(cells)?.ts ?? -Infinity]));
+  const expiredAt = newer.compactedAt - TOMBSTONE_KEEP_MS;
+
+  return [...groupEntities(applyChanges(emptyState, older.entities))].every(
+    ([key, cells]) => cells.every((c) => c.ts <= Math.max(expiredAt, deletedAt.get(key) ?? -Infinity, state.get(cellKey(c))?.ts ?? -Infinity)),
+  );
 }
 
 /**

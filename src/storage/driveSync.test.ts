@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { driveFailureNote, syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
+import { TOMBSTONE_KEEP_MS } from "./compact";
 import { parseSnapshot, type Snapshot } from "./schema";
 import { copyInto, MemoryBackend, mergeSnapshots, SyncStore } from "./store";
 
@@ -64,6 +65,10 @@ function snapshotEntries(snapshot: Snapshot): string[] {
 
 /** A log line written by an MCP server (defaults to PC a's). */
 const mcpLine = (ts: number, from = "mcp-pc-a") => `${JSON.stringify({ ts, device: from, entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
+
+const titled = (ts: number, from: string, id: string) => ({ ts, device: from, entity: "item", id, field: "title", value: id });
+
+const categoryLine = (ts: number, id: string, field: string, value: string | number) => `${JSON.stringify({ ts, device: "a", entity: "category", id, field, value })}\n`;
 
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
@@ -654,11 +659,13 @@ describe("syncWithDrive", () => {
     await a.sync();
     await b.sync();
 
-    // Device A compacts after deleting "gone" and purging its fields (and later expiring its tombstone).
+    // Device A deleted "gone", and compacts once even its tombstone has expired.
+    const expired = 5000 + TOMBSTONE_KEEP_MS;
+
     const afterPurge = JSON.stringify({
       version: 1,
-      compactedAt: 5000,
-      seen: { a: 5000, b: 5000 },
+      compactedAt: expired,
+      seen: { a: expired, b: expired },
       entities: [
         { ts: 1000, device: "a", entity: "item", id: "keep", field: "title", value: "남은 일정" },
       ],
@@ -675,6 +682,59 @@ describe("syncWithDrive", () => {
     await b.store.load();
     expect(title(b.store, "gone")).toBeUndefined();
     expect(title(b.store, "keep")).toBe("남은 일정");
+  });
+
+  test("an item another PC's overwrite dropped from Drive's snapshot is merged back, not lost with the fast-forward", async () => {
+    const drive = new FakeDrive();
+    const base = { version: 1, compactedAt: 50_000, seen: { a: 50_000, b: 50_000 }, entities: [titled(49_000, "b", "y")] };
+
+    await drive.create("snapshot.json", JSON.stringify(base));
+    await drive.create("log-a.jsonl", "");
+
+    // A folder switch: this folder's log holds another history of device a, hidden by Drive's higher watermark.
+    const local = new MemoryBackend();
+
+    await local.write("log-a.jsonl", `${JSON.stringify(titled(40_000, "a", "x"))}\n`);
+
+    const first = await syncWithDrive(local, drive, "a", {});
+    const uploaded = (await drive.list()).find((file) => file.name === "snapshot.json");
+
+    expect(drive.content("snapshot.json")).toContain('"x"');
+
+    // PC b compacted at the same moment from what it had read before, and its upload came last.
+    await drive.update(uploaded?.id ?? "", JSON.stringify({ ...base, compactedAt: 50_010, seen: { a: 50_000, b: 50_005 } }));
+    await syncWithDrive(local, drive, "a", first.synced);
+
+    const store = new SyncStore(local, "a", () => 60_000);
+
+    await store.load();
+    expect(store.entities().item.map((record) => record.id)).toEqual(["x", "y"]);
+    expect(drive.content("snapshot.json")).toContain('"x"');
+  });
+
+  test("a renamed starter category keeps its colour and order when its folder is merged into Drive", async () => {
+    const drive = new FakeDrive();
+
+    await drive.create("snapshot.json", JSON.stringify({ version: 1, compactedAt: 50_000, seen: { a: 50_000 }, entities: [] }));
+    await drive.create("log-a.jsonl", "");
+
+    const local = new MemoryBackend();
+
+    await local.write("log-a.jsonl", [
+      categoryLine(1, "fitness", "name", "운동"),
+      categoryLine(2, "fitness", "colorSlot", 3),
+      categoryLine(3, "fitness", "order", 1),
+      categoryLine(4, "work", "name", "회사"),
+      categoryLine(40_000, "fitness", "name", "헬스장"),
+    ].join(""));
+
+    await syncWithDrive(local, drive, "a", {});
+
+    const store = new SyncStore(local, "a", () => 60_000);
+
+    await store.load();
+    // The untouched one ("work") stays out: Drive's side deleted it.
+    expect(store.entities().category).toEqual([{ id: "fitness", fields: { name: "헬스장", colorSlot: 3, order: 1 } }]);
   });
 
   test("two-way snapshot merge does not resurrect older fields of a tombstone already purged on either side", () => {
