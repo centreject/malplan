@@ -62,8 +62,10 @@ const RecurrenceSchema = v.union([
   v.object({ ...RuleBase, freq: v.literal("lunarYearly"), month: intBetween(1, 12), day: intBetween(1, 30) }),
 ]);
 
+const NonEmptyIdSchema = v.pipe(v.string(), v.minLength(1));
+
 const ItemSchema = v.object({
-  id: v.string(),
+  id: NonEmptyIdSchema,
   title: v.string(),
   kind: v.picklist(["event", "task"]),
   categoryId: v.string(),
@@ -87,7 +89,7 @@ const ItemSchema = v.object({
 });
 
 const CategorySchema = v.object({
-  id: v.string(),
+  id: NonEmptyIdSchema,
   name: v.string(),
   colorSlot: v.number(),
   color: v.exactOptional(v.pipe(v.string(), v.regex(/^#[0-9a-f]{6}$/))),
@@ -95,7 +97,7 @@ const CategorySchema = v.object({
 });
 
 const TabSchema = v.object({
-  id: v.string(),
+  id: NonEmptyIdSchema,
   name: v.string(),
   categoryIds: v.nullable(v.array(v.string())),
   colorSlot: v.exactOptional(v.number()),
@@ -108,7 +110,7 @@ const BackupSchema = v.object({
   items: v.array(ItemSchema),
   categories: v.array(v.omit(CategorySchema, ["order"])),
   // JSON drops 전체's undefined categoryIds.
-  tabs: v.array(v.object({ id: v.string(), name: v.string(), categoryIds: v.exactOptional(v.array(v.string())), colorSlot: v.exactOptional(v.number()) })),
+  tabs: v.array(v.object({ id: NonEmptyIdSchema, name: v.string(), categoryIds: v.exactOptional(v.array(v.string())), colorSlot: v.exactOptional(v.number()) })),
 });
 
 export function backupJson(board: Board, exportedAt: string): string {
@@ -285,8 +287,11 @@ function itemText(item: Item): string {
   return canonical(JSON.parse(JSON.stringify(item)) as Json);
 }
 
+/** Lookup of field names still stored on disk for an entity id (used to clear stale fields when reviving a deleted id). */
+export type KnownFields = (entity: EntityKind, id: string) => readonly string[];
+
 /** The minimal set of field writes and removals that turns `prev` into `next`. */
-export function boardChanges(prev: Board, next: Board): BoardChange[] {
+export function boardChanges(prev: Board, next: Board, knownFields?: KnownFields): BoardChange[] {
   const before = boardRecords(prev);
   const after = boardRecords(next);
 
@@ -294,12 +299,18 @@ export function boardChanges(prev: Board, next: Board): BoardChange[] {
     const changes: BoardChange[] = [];
 
     for (const [id, fields] of after[entity]) {
-      const old = before[entity].get(id) ?? new Map<string, Json>();
+      const existing = before[entity].get(id);
+      const old = existing ?? new Map<string, Json>();
+      // Reviving an id absent from `prev` (backup restore, .ics re-import) may meet fields still left on disk
+      // from before it was deleted; clear any of those absent from `next` so they never merge back in on reload.
+      const stale = existing === undefined && knownFields !== undefined ? knownFields(entity, id) : [];
 
-      for (const field of new Set([...fields.keys(), ...old.keys()])) {
+      for (const field of new Set([...fields.keys(), ...old.keys(), ...stale])) {
         const value = fields.get(field) ?? null;
 
-        if (canonical(value) !== canonical(old.get(field) ?? null)) {
+        if (existing === undefined && !fields.has(field)) {
+          changes.push({ entity, id, field, value: null, remove: false });
+        } else if (canonical(value) !== canonical(old.get(field) ?? null)) {
           changes.push({ entity, id, field, value, remove: false });
         }
       }
@@ -316,8 +327,8 @@ export function boardChanges(prev: Board, next: Board): BoardChange[] {
 }
 
 /** boardChanges as store writes: a removal becomes the DELETED marker. One setMany call per save. */
-export function boardWrites(prev: Board, next: Board): FieldWrite[] {
-  return boardChanges(prev, next).map(({ entity, id, field, value, remove }) => (remove ? { entity, id, field: DELETED, value: true } : { entity, id, field, value }));
+export function boardWrites(prev: Board, next: Board, knownFields?: KnownFields): FieldWrite[] {
+  return boardChanges(prev, next, knownFields).map(({ entity, id, field, value, remove }) => (remove ? { entity, id, field: DELETED, value: true } : { entity, id, field, value }));
 }
 
 export type LoadedBoard = { board: Board; errors: string[] };

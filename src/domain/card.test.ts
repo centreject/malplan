@@ -411,3 +411,14 @@ describe("음력 yearly repeat on the card", () => {
     expect(nextLunarDate(8, 15, "2026-09-26")).toBe("2027-09-15");
   });
 });
+
+describe("cardErrors date validation (review fixes 2026-12-16)", () => {
+  test("out-of-range or impossible dates in date, endDate and until are blocked before saving", () => {
+    const base = cardFromItem(item({}), today);
+
+    expect(cardErrors({ ...base, date: "0026-12-15" }).date).toBe("올바른 날짜를 입력하세요.");
+    expect(cardErrors({ ...base, date: "20266-12-15" }).date).toBe("올바른 날짜를 입력하세요.");
+    expect(cardErrors({ ...base, endDate: "0026-12-20" }).endDate).toBe("올바른 날짜를 입력하세요.");
+    expect(cardErrors({ ...base, repeat: true, until: "2026-02-30" }).until).toBe("올바른 날짜를 입력하세요.");
+  });
+});

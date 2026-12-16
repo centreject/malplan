@@ -5,10 +5,18 @@
 use keyring::{Entry, Error};
 use tauri::AppHandle;
 
-/// Every entry is under the app's identifier: other programs' credentials are out of reach, and a test build
-/// (another identifier) never touches the installed app's.
+/// Every entry is under the app's identifier: other programs' credentials are out of reach, and a test or dev
+/// build (another service name) never touches the installed app's.
 fn entry(app: &AppHandle, name: &str) -> Result<Entry, String> {
-    entry_in(&app.config().identifier, name)
+    entry_in(&service_name(&app.config().identifier), name)
+}
+
+fn service_name(identifier: &str) -> String {
+    if cfg!(debug_assertions) {
+        format!("{identifier}.dev")
+    } else {
+        identifier.to_string()
+    }
 }
 
 fn entry_in(service: &str, name: &str) -> Result<Entry, String> {
@@ -63,6 +71,11 @@ mod tests {
         assert!(entry_in("test", "").is_err());
         assert!(entry_in("test", "Other/App").is_err());
         assert!(entry_in("test", &"a".repeat(41)).is_err());
+    }
+
+    #[test]
+    fn debug_builds_isolate_the_keyring_service_from_release() {
+        assert_eq!(service_name("com.centreject.malplan"), "com.centreject.malplan.dev");
     }
 
     #[test]

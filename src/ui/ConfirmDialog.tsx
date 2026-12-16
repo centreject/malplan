@@ -298,6 +298,8 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
                 type="date"
                 className="cf-input cf-date num"
                 value={card.date}
+                min="0100-01-01"
+                max="9999-12-31"
                 disabled={lockStart}
                 title={lockStart ? "고른 회차부터 적용됩니다. 이 일정만 옮기려면 반복을 끄고 날짜를 고르세요" : undefined}
                 onChange={(event) => set({ date: event.target.value })}
@@ -332,7 +334,8 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
                   type="date"
                   className="cf-input cf-date num"
                   value={card.endDate}
-                  min={card.date}
+                  min={isRealDate(card.date) ? card.date : "0100-01-01"}
+                  max="9999-12-31"
                   // A half-cleared date reads as "" here; keep the old end date rather than saving a one-day item.
                   onChange={(event) => event.target.value !== "" && set({ endDate: event.target.value })}
                   {...invalid("endDate")}
@@ -624,7 +627,8 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
             type="date"
             className="cf-input cf-date num"
             value={card.until}
-            min={card.date}
+            min={isRealDate(card.date) ? card.date : "0100-01-01"}
+            max="9999-12-31"
             disabled={card.until === ""}
             // A half-cleared date reads as "" here; keep the old end date rather than turning the series endless.
             onChange={(event) => event.target.value !== "" && set({ until: event.target.value })}

@@ -55,4 +55,22 @@ describe("edit by AI", () => {
 
     expect(schema.properties.category).toEqual({ type: "string" });
   });
+
+  test("undated tasks are described to the model as task, not event", () => {
+    const undated = { ...card, kind: "undated" as const };
+    const { system } = buildEditPrompt(undated, "메모 추가", categories);
+
+    expect(system).toContain('"kind":"task"');
+  });
+
+  test("clearing one field does not clear the other when both are mentioned, unless requested together", () => {
+    const placed = { ...card, place: "강남역", note: "예약함" };
+
+    expect(applyEditReply(placed, '{"place":"","note":""}', categories, "장소는 그대로 두고 메모만 지워")?.changes).toEqual(["메모: 예약함 → 없음"]);
+    expect(applyEditReply(placed, '{"place":"","note":""}', categories, "메모는 남기고 장소 없애")?.changes).toEqual(["장소: 강남역 → 없음"]);
+    expect(applyEditReply(placed, '{"place":"","note":""}', categories, "장소랑 메모 다 지워")?.changes).toEqual([
+      "장소: 강남역 → 없음",
+      "메모: 예약함 → 없음",
+    ]);
+  });
 });

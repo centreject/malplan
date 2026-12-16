@@ -52,9 +52,10 @@ export function parseIcs(text: string, zone: string, categoryId: string): IcsImp
     }
 
     const uid = first("UID")?.value.trim() ?? "";
+    const ownId = uid.endsWith("@malplan") ? uid.slice(0, -"@malplan".length) : undefined;
 
     const item: Item = {
-      id: uid === "" ? `ics-${items.length}-${title}` : uid.endsWith("@malplan") ? uid.slice(0, -"@malplan".length) : `ics-${uid}`,
+      id: uid === "" || ownId === "" ? `ics-${items.length}-${title}` : ownId ?? `ics-${uid}`,
       title,
       kind: component.kind === "VTODO" || first("X-MALPLAN-KIND")?.value.trim() === "task" ? "task" : "event",
       categoryId,

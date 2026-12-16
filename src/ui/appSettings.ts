@@ -95,19 +95,91 @@ async function registerShortcut(enabled: boolean, combo: string): Promise<string
   }
 }
 
-let latestShortcut: Promise<string | null> = Promise.resolve(null);
+export type ShortcutIo = {
+  register: (enabled: boolean, combo: string) => Promise<string | null>;
+  load: () => AppSettings;
+  save: (settings: AppSettings) => void;
+};
+
+export type ShortcutRollback = { enabled: boolean; combo: string };
+
+export type ShortcutChange = { combo: string; error: string | null };
+
+/**
+ * Serialized global-shortcut queue. Persists a new combo only once registered; when a new combo is taken by
+ * another program, restores `rollback` inside the same queue so closing the settings window never leaves a
+ * broken combo in storage and `status()` reflects the settled registration.
+ */
+export function createShortcutQueue(io: ShortcutIo) {
+  let latest: Promise<string | null> = Promise.resolve(null);
+
+  const apply = (enabled: boolean, combo: string): Promise<string | null> => {
+    // Queued, so a quick change never races the previous unregister.
+    latest = latest.then(() => io.register(enabled, combo));
+
+    return latest;
+  };
+
+  const commit = (enabled: boolean, combo: string, rollback?: ShortcutRollback): Promise<ShortcutChange> => {
+    let settled: ShortcutChange = { combo, error: null };
+
+    const run = latest.then(async () => {
+      const error = await io.register(enabled, combo);
+
+      if (error === null) {
+        io.save({ ...io.load(), shortcut: enabled, combo });
+        settled = { combo, error: null };
+
+        return null;
+      }
+
+      if (rollback !== undefined && rollback.combo !== combo) {
+        const restoredError = await io.register(rollback.enabled, rollback.combo);
+
+        io.save({ ...io.load(), shortcut: rollback.enabled, combo: rollback.combo });
+        settled = { combo: rollback.combo, error };
+
+        // Main-window banner reflects whether the restored shortcut actually works, not the discarded attempt.
+        return restoredError;
+      }
+
+      io.save({ ...io.load(), shortcut: enabled, combo });
+      settled = { combo, error };
+
+      return error;
+    });
+
+    latest = run;
+
+    return run.then(() => settled);
+  };
+
+  return {
+    status: () => latest,
+    apply,
+    commit,
+  };
+}
+
+const shortcutQueue = createShortcutQueue({
+  register: registerShortcut,
+  load: loadAppSettings,
+  save: saveAppSettings,
+});
 
 /** Error message from the latest shortcut registration (null when fine). Waits if one is in flight. */
 export function shortcutStatus(): Promise<string | null> {
-  return latestShortcut;
+  return shortcutQueue.status();
 }
 
 /** Registers or releases the global shortcut. Resolves to an error message when the combo is taken. */
 export function applyShortcut(enabled: boolean, combo: string): Promise<string | null> {
-  // Queued, so a quick change never races the previous unregister.
-  latestShortcut = latestShortcut.then(() => registerShortcut(enabled, combo));
+  return shortcutQueue.apply(enabled, combo);
+}
 
-  return latestShortcut;
+/** Registers a shortcut change, persisting it on success or rolling back to `rollback` on conflict. */
+export function commitShortcutChange(enabled: boolean, combo: string, rollback?: ShortcutRollback): Promise<ShortcutChange> {
+  return shortcutQueue.commit(enabled, combo, rollback);
 }
 
 /** Pushes tray visibility and close behaviour to the native side. */

@@ -54,8 +54,12 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
   let status: LocalStatus = "off";
   let pending: Promise<Connection> | undefined;
   let cancelIdle = noop;
-  /** Bumped by stop(): a start still in progress gives up instead of making the next ensure() wait for it. */
+  /** Bumped by stop(): warm-ups from before a stop never save over a fresh run. */
   let generation = 0;
+  /** Bumped by every stop() and new bringUp(), so a superseded start can never touch status or kill a newer server. */
+  let activeRun = 0;
+  /** True after stop() until a new bringUp() takes ownership of the process. */
+  let lastStopped = false;
   /** Bumped by real requests (ensure), so an overlapping warm-up does not save a user sentence to extract.bin. */
   let requests = 0;
   /** Set once Vulkan exits before becoming healthy so later restarts go straight to CPU (--device none). */
@@ -75,33 +79,36 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
 
   const stop = async () => {
     generation += 1;
+    activeRun += 1;
+    lastStopped = true;
+    const stopRun = activeRun;
+
     pending = undefined;
     cancelIdle();
     await control.stop();
-    set("off");
+
+    if (activeRun === stopRun) {
+      set("off");
+    }
   };
 
   const bringUp = async (run: number): Promise<Connection> => {
-    const stopped = async () => {
-      if (generation === run) {
-        return false;
-      }
-
-      // stop() may have run before the process was spawned: make sure it is gone.
-      await control.stop().catch(() => undefined);
-
-      return true;
-    };
-
     const startOnce = async (cpuOnly: boolean, appendLog = false): Promise<Connection | "dead"> => {
       // A real start error after "no-model" (the model was installed since) must show, not the old "no-model".
       const started = await control.start(cpuOnly, appendLog).catch((error: Error) => {
-        set("error");
+        if (activeRun === run) {
+          set("error");
+        }
 
         throw error;
       });
 
-      if (await stopped()) {
+      if (activeRun !== run) {
+        // stop() ran before this spawn completed and no newer start took over: clean up the orphan process.
+        if (started !== "no-model" && lastStopped) {
+          await control.stop().catch(() => undefined);
+        }
+
         throw new Error("로컬 AI 서버를 중지했습니다.");
       }
 
@@ -112,9 +119,13 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
       }
 
       for (let waited = 0; waited <= options.readyTimeoutMs; waited += options.pollMs) {
+        if (activeRun !== run) {
+          throw new Error("로컬 AI 서버를 중지했습니다.");
+        }
+
         const state = await control.health(started);
 
-        if (await stopped()) {
+        if (activeRun !== run) {
           throw new Error("로컬 AI 서버를 중지했습니다.");
         }
 
@@ -132,8 +143,17 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
         await control.wait(options.pollMs);
       }
 
+      if (activeRun !== run) {
+        throw new Error("로컬 AI 서버를 중지했습니다.");
+      }
+
       // A process that never answered would otherwise run until the app exits.
       await control.stop().catch(() => undefined);
+
+      if (activeRun !== run) {
+        throw new Error("로컬 AI 서버를 중지했습니다.");
+      }
+
       set("error");
 
       throw new Error("로컬 AI 서버가 응답하지 않습니다.");
@@ -147,7 +167,7 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
 
     // Vulkan startup may crash on older drivers; retry once on CPU (--device none) instead of hanging or failing.
     if (!forceCpu) {
-      if (await stopped()) {
+      if (activeRun !== run) {
         throw new Error("로컬 AI 서버를 중지했습니다.");
       }
 
@@ -162,7 +182,16 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
       }
     }
 
+    if (activeRun !== run) {
+      throw new Error("로컬 AI 서버를 중지했습니다.");
+    }
+
     await control.stop().catch(() => undefined);
+
+    if (activeRun !== run) {
+      throw new Error("로컬 AI 서버를 중지했습니다.");
+    }
+
     set("error");
 
     throw new Error("로컬 AI 서버가 시작 중 종료되었습니다.");
@@ -170,7 +199,10 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
 
   const ready = async () => {
     if (pending === undefined) {
-      const run = bringUp(generation).finally(() => {
+      activeRun += 1;
+      lastStopped = false;
+
+      const run = bringUp(activeRun).finally(() => {
         if (pending === run) {
           pending = undefined;
         }
@@ -181,8 +213,10 @@ export function createLocalServer(control: ServerControl, options: ServerOptions
 
     const connection = await pending;
 
-    cancelIdle();
-    cancelIdle = control.setTimer(() => void stop(), options.idleMs);
+    if (!lastStopped) {
+      cancelIdle();
+      cancelIdle = control.setTimer(() => void stop(), options.idleMs);
+    }
 
     return connection;
   };

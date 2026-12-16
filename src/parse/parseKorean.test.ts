@@ -1304,4 +1304,42 @@ describe("v0.2.33 post-merge regression fixes (2026-12-16)", () => {
     expect(parsed.date).toEqual({ kind: "recurring", rule: { freq: "daily", start: today } });
     expect(parsed.flags).toContain("checkDate");
   });
+
+  test("native/sino unit separation keeps everyday nouns (세일, 네일, 이달, 한일) intact while still reading real offsets", () => {
+    for (const text of ["세일 후 구매", "네일 후 저녁 약속", "이달 후 정산", "한일 전 시청"]) {
+      const parsed = parseKorean(text, today);
+
+      expect(parsed.date, text).toBeUndefined();
+      expect(parsed.flags, text).toEqual([]);
+    }
+
+    expect(parseKorean("삼일 전날 회의", today).date).toBeUndefined();
+    expect(dateOf("한 달 뒤 검진")).toEqual(single("2026-11-05"));
+    expect(dateOf("두 주 후 발표")).toEqual(single("2026-10-19"));
+    expect(dateOf("삼일 후 마감")).toEqual(single("2026-10-08"));
+    expect(dateOf("일 년 삼개월 뒤 만기")).toEqual(single("2028-01-05"));
+  });
+
+  test("standalone slot words with stripped particles (저녁에, 아침에는) are cut from the title, while glued nouns stay", () => {
+    expect(parseKorean("내일 저녁에 회의", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "slot", slot: "dinner" },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 아침에는 운동", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "slot", slot: "morning" },
+      rest: "운동",
+    });
+    expect(parseKorean("내일 점심은 회식", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "slot", slot: "lunch" },
+      rest: "점심은 회식",
+    });
+    expect(parseKorean("내일 저녁약속", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "slot", slot: "dinner" },
+      rest: "저녁약속",
+    });
+  });
 });

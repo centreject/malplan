@@ -346,3 +346,50 @@ test("a 음력 yearly repeat is stored and read back", async () => {
 
   expect(await roundTrip(lunar)).toEqual(lunar);
 });
+
+describe("review fixes (2026-12-16)", () => {
+  test("reviving a deleted item from a backup clears stale optional fields and done ticks left in the store", async () => {
+    const backend = new MemoryBackend();
+    let now = 1_000;
+    const store = new SyncStore(backend, "dev-a", () => (now += 10));
+
+    await store.load();
+
+    const rich: Item = { ...mailing, place: "강남역", note: "등기", done: ["2026-10-07"] };
+    const withRich: Board = { ...board, items: [rich] };
+
+    await store.setMany(boardWrites(empty, withRich));
+
+    // Delete the item on disk, then restore an older backup of the same id that has no place, note, or done ticks.
+    const cleared: Board = { ...board, items: [] };
+
+    await store.setMany(boardWrites(withRich, cleared));
+
+    const cleanBackup: Item = {
+      id: mailing.id,
+      title: mailing.title,
+      kind: mailing.kind,
+      categoryId: mailing.categoryId,
+      when: mailing.when,
+      time: mailing.time,
+      done: [],
+    };
+
+    const restored = restoreBackup(cleared, { ...board, items: [cleanBackup] });
+
+    await store.setMany(boardWrites(cleared, restored, (entity, id) => store.storedFields(entity, id)));
+
+    const reloaded = new SyncStore(backend, "reader", () => 9_000);
+
+    await reloaded.load();
+    expect(boardFromEntities(reloaded.entities()).board.items).toEqual([cleanBackup]);
+  });
+
+  test("parseBackup refuses empty ids on items, categories and tabs", () => {
+    const badItem = JSON.stringify({ app: "malplan", items: [{ ...mailing, id: "" }], categories: [category], tabs: [allTab] });
+    const badCategory = JSON.stringify({ app: "malplan", items: [], categories: [{ ...category, id: "" }], tabs: [allTab] });
+    const badTab = JSON.stringify({ app: "malplan", items: [], categories: [category], tabs: [{ ...workTab, id: "" }] });
+
+    expect([parseBackup(badItem), parseBackup(badCategory), parseBackup(badTab)]).toEqual([undefined, undefined, undefined]);
+  });
+});

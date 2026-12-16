@@ -1010,3 +1010,29 @@ test("copyInto into a category-less target (e.g. MCP-only folder) preserves sour
   expect(merged.entities().category.find((c) => c.id === "work")?.fields.name).toBe("회사");
   expect(ids(merged)).toEqual(["i1", "m1"]);
 });
+
+test("compactIfDue ignores future-dated entries from a peer with a fast clock instead of re-compacting endlessly", async () => {
+  const folder = new MemoryBackend();
+  const base = 10_000_000_000;
+  let clockA = base;
+  const a = new SyncStore(folder, "A", () => clockA);
+
+  await a.load();
+  await a.set("item", "a1", "title", "A 일정");
+  clockA += 2 * DAY;
+  await a.compact();
+
+  // Peer B writes entries dated 10 minutes ahead of A's clock: compact() leaves them unfolded.
+  let clockB = clockA + 600_000;
+  const b = new SyncStore(folder, "B", () => (clockB += 1));
+
+  await b.load();
+  await b.setMany([
+    { entity: "item", id: "b1", field: "title", value: "미래 1" },
+    { entity: "item", id: "b2", field: "title", value: "미래 2" },
+    { entity: "item", id: "b3", field: "title", value: "미래 3" },
+  ]);
+
+  await a.load();
+  expect(await a.compactIfDue(1)).toBe(false);
+});

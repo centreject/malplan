@@ -17,7 +17,7 @@ const PatchSchema = v.object({
 export function buildEditPrompt(card: Card, request: string, categories: Category[]): Prompt {
   const current = {
     title: card.title,
-    kind: card.kind === "task" ? "task" : "event",
+    kind: card.kind === "event" ? "event" : "task",
     category: categories.find((c) => c.id === card.categoryId)?.name ?? "",
     place: card.place,
     note: card.note,
@@ -54,6 +54,14 @@ function editSchema(categories: Category[]): ReplyJsonSchema {
 /** "장소 지워", "메모 없애": only then may an empty place or note clear what is there, each the one it names. */
 const CLEARS = "(?:지워|지우|없애|빼|비워|삭제)";
 
+/** Whether `request` asks to clear `target` without crossing `other` (except explicit pairs like "장소랑 메모 다 지워"). */
+function clearsField(request: string, target: string, other: string): boolean {
+  const direct = new RegExp(`${target}(?:(?!${other}).)*${CLEARS}`);
+  const pair = `(?:${target}\\s*(?:와|과|랑|하고|,|·|및)\\s*${other}|${other}\\s*(?:와|과|랑|하고|,|·|및)\\s*${target})`;
+
+  return direct.test(request) || new RegExp(`${pair}.*${CLEARS}`).test(request);
+}
+
 /**
  * The model's patch applied to the card; unreadable or empty replies give undefined. A model may answer an
  * unchanged field with "": that clears it only when `request` asks to remove something.
@@ -67,8 +75,8 @@ export function applyEditReply(card: Card, reply: string, categories: Category[]
 
   const next: Card = { ...card };
   const category = categories.find((c) => c.name === patch.category);
-  const clearsPlace = new RegExp(`장소.*${CLEARS}`).test(request);
-  const clearsNote = new RegExp(`메모.*${CLEARS}`).test(request);
+  const clearsPlace = clearsField(request, "장소", "메모");
+  const clearsNote = clearsField(request, "메모", "장소");
 
   if (patch.title !== undefined && patch.title !== "") {
     next.title = patch.title;

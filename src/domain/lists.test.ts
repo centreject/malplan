@@ -157,7 +157,7 @@ describe("review fixes (2026-12-15)", () => {
     expect(groupRecurring([noMore], today, 1, true).flatMap((g) => g.entries.map((e) => e.item.id))).toEqual(["nomore"]);
   });
 
-  test("an uncompleted finite repeating task with zero real occurrences is not listed as done", () => {
+  test("a finite repeating task with zero real occurrences is listed under 완료 without a date", () => {
     const empty = item("empty", { when: rec({ start: "2026-10-05", freq: "weekly", weekdays: [3], until: "2026-10-06" }), done: [] });
 
     const allSkipped = item("skipped", {

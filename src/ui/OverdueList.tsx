@@ -28,6 +28,7 @@ export function OverdueList({ overdue, today, categoryOf, onEdit, onToggle, onRe
 
   /** Typing a date fires change on partial values ("2" = year 0002), so a typed or picked date waits for a click. */
   const [picked, setPicked] = useState<IsoDate>();
+  const livePicked = live.length > 0 && picked !== undefined && picked >= today ? picked : undefined;
 
   const move = (target: IsoDate) => {
     onReschedule(live, target);
@@ -116,6 +117,7 @@ export function OverdueList({ overdue, today, categoryOf, onEdit, onToggle, onRe
                   날짜 선택…
                   <input
                     type="date"
+                    value={livePicked ?? ""}
                     min={today}
                     max="9999-12-31"
                     aria-label="옮길 날짜"
@@ -126,9 +128,9 @@ export function OverdueList({ overdue, today, categoryOf, onEdit, onToggle, onRe
                     }}
                   />
                 </label>
-                {picked !== undefined && (
-                  <button type="button" className="chip-button" onClick={() => move(picked)}>
-                    {shortDate(picked)} 옮기기
+                {livePicked !== undefined && (
+                  <button type="button" className="chip-button" onClick={() => move(livePicked)}>
+                    {shortDate(livePicked)} 옮기기
                   </button>
                 )}
               </>

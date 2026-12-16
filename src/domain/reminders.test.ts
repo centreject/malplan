@@ -203,3 +203,23 @@ test("a reminder firing right at start time says 지금 instead of 0분 후", ()
   expect(dueReminders([meeting], today, at(13, 0), at(14, 0), 10).map((r) => r.body)).toEqual(["14:00 (지금)"]);
   expect(dueReminders([zeroLead], today, at(14, 59), at(15, 0), 10).map((r) => r.body)).toEqual(["15:00 (지금)"]);
 });
+
+test("morning overdue summary excludes tasks with remindMinutes set to NO_REMINDER", () => {
+  const silenced = item("quiet", {
+    kind: "task",
+    title: "조용한 할 일",
+    when: { kind: "single", date: "2026-10-06" },
+    remindMinutes: NO_REMINDER,
+  });
+
+  const normal = item("loud", {
+    kind: "task",
+    title: "밀린 보고서",
+    when: { kind: "single", date: "2026-10-06" },
+  });
+
+  expect(dueReminders([silenced], today, at(7, 59), at(8, 0), 10)).toEqual([]);
+  expect(dueReminders([silenced, normal], today, at(7, 59), at(8, 0), 10)).toEqual([
+    { key: `overdue@${today}`, title: "밀린 할 일 1건", body: "밀린 보고서" },
+  ]);
+});
