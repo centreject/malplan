@@ -2,7 +2,7 @@
 // copies its sync files to and from the Drive appDataFolder. Merging is the store's job, as for any synced folder.
 import * as v from "valibot";
 import { parseLog, parseSnapshot, type Change } from "./schema";
-import { assertValidSnapshot, isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, sameSnapshot, type Backend } from "./store";
+import { assertValidSnapshot, isOwnSyncFile, logName, mergeLogTexts, mergeSnapshots, sameSnapshot, snapshotCovers, type Backend } from "./store";
 
 /** A file in the Drive appDataFolder. `md5` changes whenever its content does. */
 export type RemoteFile = { id: string; name: string; md5: string };
@@ -136,8 +136,18 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       if (remoteChanged && file !== undefined) {
         const remoteText = await drive.download(file.id);
         const remoteSnap = assertValidSnapshot(remoteText);
+        const localSnap = text === undefined ? undefined : assertValidSnapshot(text);
 
-        if (text !== undefined || (last === undefined && localOnly.length > 0)) {
+        // Normal compaction pulled from another device: accept it directly so purged fields and expired tombstones
+        // from the newer snapshot are never resurrected by merging our older snapshot back over it.
+        const fastForward =
+          !localChanged &&
+          last !== undefined &&
+          localOnly.length === 0 &&
+          localSnap !== undefined &&
+          snapshotCovers(remoteSnap, localSnap);
+
+        if (!fastForward && (text !== undefined || (last === undefined && localOnly.length > 0))) {
           const merged = mergeSnapshots(text, remoteText, localOnly);
           const mergedSnap = parseSnapshot(merged).snapshot;
 
@@ -157,9 +167,12 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
             next[name] = { local: await hash(remoteText), remote: file.md5, id: file.id };
           }
         } else {
-          await local.write(name, remoteText);
+          if (text !== remoteText) {
+            await local.write(name, remoteText);
+            pulled.push(name);
+          }
+
           next[name] = { local: await hash(remoteText), remote: file.md5, id: file.id };
-          pulled.push(name);
         }
 
         snapshotSynced = true;
@@ -201,7 +214,9 @@ export async function syncWithDrive(local: Backend, drive: DriveFiles, device: s
       const driveText = deferPrune ? driveAppendOnly : drivePruned;
       let remoteMd5 = file.md5;
 
-      localOnly.push(...changesDriveLacks(text, remoteText));
+      if (last === undefined) {
+        localOnly.push(...changesDriveLacks(text, remoteText));
+      }
 
       if (toLocal !== "") {
         await local.append(name, toLocal);

@@ -1290,21 +1290,28 @@ ul {
   font-size: 11px;
 }
 
-/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard. */
+/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard.
+   Keep overflow visible here so ::before's -16px hover cushion stays outside and never inflates scrollbars. */
 .month-full {
   position: absolute;
   inset: -1px -1px auto;
   z-index: 2;
   display: none;
-  gap: 3px;
   min-width: 180px;
-  max-height: 260px;
-  overflow-y: auto;
-  padding: 30px 8px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 16%, transparent);
+}
+
+.month-full-list {
+  display: grid;
+  gap: 3px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 30px 8px 8px;
+  list-style: none;
 }
 
 .month-week .month-cell:last-child .month-full {
@@ -1313,6 +1320,9 @@ ul {
 
 .month-week:last-child .month-full {
   inset: auto -1px -1px;
+}
+
+.month-week:last-child .month-full-list {
   padding: 8px;
 }
 
@@ -1323,7 +1333,7 @@ ul {
 .month-cell.is-unfolded .month-full,
 .month-cell:focus-visible .month-full,
 .month-cell:has(:focus-visible) .month-full {
-  display: grid;
+  display: block;
 }
 
 /* ───────── Theme signatures ───────── */

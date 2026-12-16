@@ -59,3 +59,42 @@ test("calls racing on a stale lock still run one at a time", async () => {
   expect(results).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   expect(await readdir(dir)).toEqual([]);
 });
+
+test("repeated stale-lock contention never deadlocks or resurrects a finished lock", async () => {
+  for (let round = 0; round < 4; round += 1) {
+    await leaveStale();
+
+    let running = 0;
+    let most = 0;
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        takeTurn(lock, STALE_MS, async () => {
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((done) => setTimeout(done, 2));
+          running -= 1;
+
+          return index;
+        }),
+      ),
+    );
+
+    expect(most).toBe(1);
+    expect(results).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(await readdir(dir)).toEqual([]);
+  }
+});
+
+test("a stale .clear guard left by a crashed waiter is recovered", async () => {
+  const old = new Date(Date.now() - 2 * STALE_MS);
+
+  await leaveStale();
+  await writeFile(`${lock}.clear`, "");
+  await utimes(`${lock}.clear`, old, old);
+
+  const ran = await takeTurn(lock, STALE_MS, async () => "ok");
+
+  expect(ran).toBe("ok");
+  expect(await readdir(dir)).toEqual([]);
+});

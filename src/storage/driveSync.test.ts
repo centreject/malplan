@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { driveFailureNote, syncWithDrive, type DriveFiles, type RemoteFile, type Synced } from "./driveSync";
+import { TOMBSTONE_KEEP_MS } from "./compact";
 import { parseSnapshot, type Snapshot } from "./schema";
 import { copyInto, MemoryBackend, mergeSnapshots, SyncStore } from "./store";
 
@@ -64,6 +65,10 @@ function snapshotEntries(snapshot: Snapshot): string[] {
 
 /** A log line written by an MCP server (defaults to PC a's). */
 const mcpLine = (ts: number, from = "mcp-pc-a") => `${JSON.stringify({ ts, device: from, entity: "item", id: `m${ts}`, field: "title", value: `MCP ${ts}` })}\n`;
+
+const titled = (ts: number, from: string, id: string) => ({ ts, device: from, entity: "item", id, field: "title", value: id });
+
+const categoryLine = (ts: number, id: string, field: string, value: string | number) => `${JSON.stringify({ ts, device: "a", entity: "category", id, field, value })}\n`;
 
 /** One device: its folder, its store and what it last synced. */
 function device(id: string, drive: FakeDrive) {
@@ -633,6 +638,183 @@ describe("syncWithDrive", () => {
 
     expect(localLog).toContain("MCP 2");
     expect(localLog).toContain("MCP 3");
+  });
+
+  test("pulling a newer compacted snapshot fast-forwards instead of resurrecting purged fields or expired tombstones", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    const beforePurge = JSON.stringify({
+      version: 1,
+      compactedAt: 1000,
+      seen: { a: 1000, b: 1000 },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "gone", field: "title", value: "지운 일정" },
+        { ts: 1000, device: "a", entity: "item", id: "keep", field: "title", value: "남은 일정" },
+      ],
+    });
+
+    await a.folder.write("snapshot.json", beforePurge);
+    await a.sync();
+    await b.sync();
+
+    // Device A deleted "gone", and compacts once even its tombstone has expired.
+    const expired = 5000 + TOMBSTONE_KEEP_MS;
+
+    const afterPurge = JSON.stringify({
+      version: 1,
+      compactedAt: expired,
+      seen: { a: expired, b: expired },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "keep", field: "title", value: "남은 일정" },
+      ],
+    });
+
+    await a.folder.write("snapshot.json", afterPurge);
+    await a.sync();
+
+    const pulledByB = await b.sync();
+
+    expect(pulledByB.pushed).toEqual([]);
+    expect(pulledByB.pulled).toEqual(["snapshot.json"]);
+    expect(drive.content("snapshot.json")).toBe(afterPurge);
+    await b.store.load();
+    expect(title(b.store, "gone")).toBeUndefined();
+    expect(title(b.store, "keep")).toBe("남은 일정");
+  });
+
+  test("an item another PC's overwrite dropped from Drive's snapshot is merged back, not lost with the fast-forward", async () => {
+    const drive = new FakeDrive();
+    const base = { version: 1, compactedAt: 50_000, seen: { a: 50_000, b: 50_000 }, entities: [titled(49_000, "b", "y")] };
+
+    await drive.create("snapshot.json", JSON.stringify(base));
+    await drive.create("log-a.jsonl", "");
+
+    // A folder switch: this folder's log holds another history of device a, hidden by Drive's higher watermark.
+    const local = new MemoryBackend();
+
+    await local.write("log-a.jsonl", `${JSON.stringify(titled(40_000, "a", "x"))}\n`);
+
+    const first = await syncWithDrive(local, drive, "a", {});
+    const uploaded = (await drive.list()).find((file) => file.name === "snapshot.json");
+
+    expect(drive.content("snapshot.json")).toContain('"x"');
+
+    // PC b compacted at the same moment from what it had read before, and its upload came last.
+    await drive.update(uploaded?.id ?? "", JSON.stringify({ ...base, compactedAt: 50_010, seen: { a: 50_000, b: 50_005 } }));
+    await syncWithDrive(local, drive, "a", first.synced);
+
+    const store = new SyncStore(local, "a", () => 60_000);
+
+    await store.load();
+    expect(store.entities().item.map((record) => record.id)).toEqual(["x", "y"]);
+    expect(drive.content("snapshot.json")).toContain('"x"');
+  });
+
+  test("a renamed starter category keeps its colour and order when its folder is merged into Drive", async () => {
+    const drive = new FakeDrive();
+
+    await drive.create("snapshot.json", JSON.stringify({ version: 1, compactedAt: 50_000, seen: { a: 50_000 }, entities: [] }));
+    await drive.create("log-a.jsonl", "");
+
+    const local = new MemoryBackend();
+
+    await local.write("log-a.jsonl", [
+      categoryLine(1, "fitness", "name", "운동"),
+      categoryLine(2, "fitness", "colorSlot", 3),
+      categoryLine(3, "fitness", "order", 1),
+      categoryLine(4, "work", "name", "회사"),
+      categoryLine(40_000, "fitness", "name", "헬스장"),
+    ].join(""));
+
+    await syncWithDrive(local, drive, "a", {});
+
+    const store = new SyncStore(local, "a", () => 60_000);
+
+    await store.load();
+    // The untouched one ("work") stays out: Drive's side deleted it.
+    expect(store.entities().category).toEqual([{ id: "fitness", fields: { name: "헬스장", colorSlot: 3, order: 1 } }]);
+  });
+
+  test("two-way snapshot merge does not resurrect older fields of a tombstone already purged on either side", () => {
+    const purgedSide = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000, b: 2000 },
+      entities: [
+        { ts: 2000, device: "a", entity: "item", id: "gone", field: "_deleted", value: true },
+      ],
+    });
+
+    const staleSide = JSON.stringify({
+      version: 1,
+      compactedAt: 4000,
+      seen: { a: 1000, b: 4000 },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "gone", field: "title", value: "지운 일정" },
+        { ts: 4000, device: "b", entity: "item", id: "live", field: "title", value: "새 일정" },
+      ],
+    });
+
+    const merged = parseSnapshot(mergeSnapshots(staleSide, purgedSide, [])).snapshot;
+
+    expect(snapshotEntries(merged)).not.toContain('item:gone:title="지운 일정"');
+    expect(snapshotEntries(merged)).toContain("item:gone:_deleted=true");
+    expect(snapshotEntries(merged)).toContain('item:live:title="새 일정"');
+  });
+
+  test("steady-state MCP writes alongside a remote snapshot update do not fold MCP lines into snapshot.json", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 1000, seen: { a: 1000 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-b.jsonl", mcpLine(1, "mcp-pc-b"));
+    await a.sync();
+    await b.sync();
+
+    // A compacts a newer snapshot while B's MCP server appends a new line.
+    const nextSnap = JSON.stringify({
+      version: 1,
+      compactedAt: 2000,
+      seen: { a: 2000 },
+      entities: [{ ts: 2000, device: "a", entity: "item", id: "a1", field: "title", value: "A 일정" }],
+    });
+
+    await a.folder.write("snapshot.json", nextSnap);
+    await a.sync();
+    await b.folder.append("log-mcp-pc-b.jsonl", mcpLine(2, "mcp-pc-b"));
+
+    const round = await b.sync();
+
+    expect(round.pushed).toEqual(["log-mcp-pc-b.jsonl"]);
+    expect(drive.content("snapshot.json")).toBe(nextSnap);
+  });
+
+  test("starter defaults seeded into an empty folder never resurrect deleted categories in Drive's snapshot", async () => {
+    const drive = new FakeDrive();
+
+    await drive.create(
+      "snapshot.json",
+      JSON.stringify({ version: 1, compactedAt: 50_000, seen: { a: 50_000 }, entities: [] }),
+    );
+    await drive.create("log-a.jsonl", "");
+
+    const local = new MemoryBackend();
+
+    await local.write(
+      "log-a.jsonl",
+      `${JSON.stringify({ ts: 1, device: "a", entity: "category", id: "work", field: "name", value: "회사" })}\n`,
+    );
+
+    await syncWithDrive(local, drive, "a", {});
+
+    const reopened = new SyncStore(local, "a", () => 60_000);
+
+    await reopened.load();
+    expect(reopened.entities().category).toEqual([]);
+    expect(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot.entities).toEqual([]);
   });
 });
 

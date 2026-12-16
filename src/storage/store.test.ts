@@ -962,3 +962,79 @@ test("a folder whose categories were all deleted is not new: the defaults are no
   expect(restarted.entities().category).toEqual([]);
   expect(restarted.isUnused("category")).toBe(false);
 });
+
+test("an already-compacted folder whose category tombstones expired is never re-seeded", async () => {
+  const folder = new MemoryBackend();
+  let now = 50_000;
+  const a = new SyncStore(folder, "A", () => ++now);
+
+  await a.load();
+  await a.seed([{ entity: "category", id: "work", field: "name", value: "회사" }]);
+  await a.remove("category", "work");
+  now += TOMBSTONE_KEEP_MS + DAY;
+  await a.compact();
+
+  const restarted = new SyncStore(folder, "A", () => ++now);
+
+  await restarted.load();
+  expect(restarted.entities().category).toEqual([]);
+  expect(restarted.isUnused("category")).toBe(false);
+
+  // Calling seed() directly on a compacted store is also a no-op so ts=1..N never pollutes the log.
+  const logBefore = await folder.read("log-A.jsonl");
+
+  await restarted.seed([{ entity: "category", id: "work", field: "name", value: "회사" }]);
+  expect(restarted.entities().category).toEqual([]);
+  expect(await folder.read("log-A.jsonl")).toBe(logBefore);
+});
+
+test("copyInto into a category-less target (e.g. MCP-only folder) preserves source starter categories", async () => {
+  const from = new MemoryBackend();
+  const a = new SyncStore(from, "A", () => 50_000);
+
+  await a.load();
+  await a.seed([{ entity: "category", id: "work", field: "name", value: "회사" }]);
+  await a.set("item", "i1", "title", "회의");
+
+  const to = new MemoryBackend();
+  const mcp = new SyncStore(to, "mcp-pc", () => 60_000);
+
+  await mcp.load();
+  await mcp.set("item", "m1", "title", "MCP 일정");
+
+  await copyInto(from, to, () => 70_000);
+
+  const merged = new SyncStore(to, "A", () => 80_000);
+
+  await merged.load();
+  expect(merged.entities().category.find((c) => c.id === "work")?.fields.name).toBe("회사");
+  expect(ids(merged)).toEqual(["i1", "m1"]);
+});
+
+test("copyInto keeps a renamed starter category whole when the target has categories but not that one", async () => {
+  const from = new MemoryBackend();
+  const a = new SyncStore(from, "A", () => 50_000);
+
+  await a.load();
+  await a.seed([
+    { entity: "category", id: "fitness", field: "name", value: "운동" },
+    { entity: "category", id: "fitness", field: "colorSlot", value: 3 },
+    { entity: "category", id: "work", field: "name", value: "회사" },
+  ]);
+  await a.set("category", "fitness", "name", "헬스장");
+
+  const to = new MemoryBackend();
+  const b = new SyncStore(to, "B", () => 60_000);
+
+  await b.load();
+  await b.set("category", "home", "name", "집");
+  await copyInto(from, to, () => 70_000);
+
+  const merged = new SyncStore(to, "B", () => 80_000);
+
+  await merged.load();
+  expect(merged.entities().category).toEqual([
+    { id: "fitness", fields: { name: "헬스장", colorSlot: 3 } },
+    { id: "home", fields: { name: "집" } },
+  ]);
+});
