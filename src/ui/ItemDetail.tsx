@@ -37,7 +37,9 @@ export function ItemDetail({ item, date, categories, onEdit, onClose, onCommand,
   const isDone = doneAt !== undefined && item.done.includes(doneAt);
 
   useEffect(() => {
-    dialog.current?.showModal();
+    if (dialog.current?.open === false) {
+      dialog.current.showModal();
+    }
   }, []);
 
   const rows: [string, ReactNode][] = [
@@ -90,6 +92,7 @@ export function ItemDetail({ item, date, categories, onEdit, onClose, onCommand,
         event.preventDefault();
         onClose();
       }}
+      onClose={onClose}
     >
       <header className="settings-head">
         <h2 id="item-detail-title">{item.title}</h2>

@@ -441,6 +441,8 @@ export default function App() {
   }, [scheme]);
 
   const tab = tabs.find((t) => t.id === activeTab);
+  // Fall back to 전체 whenever the active tab disappears (remote delete, restoreExactly) so keyboard tab focus stays valid.
+  const liveTab = tab?.id ?? ALL_TAB_ID;
   // A category deleted here or on another device drops out of the 전체 filter; a filter left with nothing, or
   // with every category, shows everything.
   const liveFilter = allFilter?.filter((id) => categories.some((c) => c.id === id));
@@ -467,7 +469,7 @@ export default function App() {
   const editedTab = tabs.find((t) => t.id === editing);
 
   const chooseTab = (id: string) => {
-    if (id === activeTab) {
+    if (id === liveTab) {
       return;
     }
 
@@ -787,7 +789,7 @@ export default function App() {
             holidays={holidays}
             cellCapacity={3}
             tabs={tabs}
-            activeTab={activeTab}
+            activeTab={liveTab}
             onTab={chooseTab}
             onAddTab={() => setEditing("new")}
             onEditTab={setEditing}
@@ -809,7 +811,7 @@ export default function App() {
           />
         </div>
       </main>
-      <UpdateNotice />
+      <UpdateNotice suppressed={settingsOpen !== undefined} />
       <FirstRunNotice localAi={llm.provider === "local"} onDownload={() => setSettingsOpen("ai")} />
       <SettingsDialog
         key={settingsOpen ?? "closed"}
@@ -984,6 +986,7 @@ export default function App() {
       )}
       {liveDetail !== undefined && (
         <ItemDetail
+          key={liveDetail.item.id}
           item={liveDetail.item}
           date={liveDetail.date}
           categories={categories}

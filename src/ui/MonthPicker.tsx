@@ -31,6 +31,10 @@ export function MonthPicker({ year, month, today, onPick }: MonthPickerProps) {
     openBeforeClick.current = popover.current?.matches(":popover-open") === true;
   };
 
+  const forgetOpen = () => {
+    openBeforeClick.current = false;
+  };
+
   const open = (next: Mode) => {
     const element = popover.current;
     const wasOpen = openBeforeClick.current || element?.matches(":popover-open") === true;
@@ -53,10 +57,26 @@ export function MonthPicker({ year, month, today, onPick }: MonthPickerProps) {
 
   return (
     <span className="month-picker">
-      <button type="button" className="month-picker-part" onPointerDown={rememberOpen} onClick={() => open("year")} aria-label={`${year}년, 연도 고르기`}>
+      <button
+        type="button"
+        className="month-picker-part"
+        onPointerDown={rememberOpen}
+        onPointerCancel={forgetOpen}
+        onPointerLeave={forgetOpen}
+        onClick={() => open("year")}
+        aria-label={`${year}년, 연도 고르기`}
+      >
         <span className="num">{year}</span>년
       </button>{" "}
-      <button type="button" className="month-picker-part" onPointerDown={rememberOpen} onClick={() => open("month")} aria-label={`${month}월, 월 고르기`}>
+      <button
+        type="button"
+        className="month-picker-part"
+        onPointerDown={rememberOpen}
+        onPointerCancel={forgetOpen}
+        onPointerLeave={forgetOpen}
+        onClick={() => open("month")}
+        aria-label={`${month}월, 월 고르기`}
+      >
         <span className="num month-num">{month}</span>월
       </button>
       {createPortal(

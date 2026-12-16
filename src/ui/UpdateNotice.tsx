@@ -4,11 +4,16 @@ import { useUpdate, type UpdateState } from "./update";
 /** The app stays open for days in the tray: look again this often. */
 const RECHECK_MS = 24 * 60 * 60_000;
 
+type UpdateNoticeProps = {
+  /** Suppresses the modal while SettingsDialog is open (AboutSettings already shows inline update controls). */
+  suppressed?: boolean | undefined;
+};
+
 /**
  * Right after start and once a day (the check itself takes about a second): if a newer version is out, ask once per
  * version. A failed install says so instead of closing silently.
  */
-export function UpdateNotice() {
+export function UpdateNotice({ suppressed = false }: UpdateNoticeProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { state, find, install } = useUpdate();
   /** The version answered with 나중에. */
@@ -29,10 +34,16 @@ export function UpdateNotice() {
     return () => window.clearInterval(timer);
   }, [find]);
 
+  // An install failure shown inline inside SettingsDialog (AboutSettings) should not pop up again when Settings closes.
+  if (suppressed && state.phase === "failed" && state.action === "install" && acknowledged !== state) {
+    setAcknowledged(state);
+  }
+
   const show =
-    (state.phase === "available" && dismissed !== state.update.version) ||
-    state.phase === "installing" ||
-    (state.phase === "failed" && state.action === "install" && acknowledged !== state);
+    !suppressed &&
+    ((state.phase === "available" && dismissed !== state.update.version) ||
+      state.phase === "installing" ||
+      (state.phase === "failed" && state.action === "install" && acknowledged !== state));
 
   useEffect(() => {
     showing.current = show;
@@ -48,6 +59,14 @@ export function UpdateNotice() {
     return null;
   }
 
+  const dismiss = () => {
+    if (state.phase === "available") {
+      setDismissed(state.update.version);
+    } else if (state.phase === "failed") {
+      setAcknowledged(state);
+    }
+  };
+
   return (
     <dialog
       ref={dialog}
@@ -55,12 +74,18 @@ export function UpdateNotice() {
       aria-labelledby="update-title"
       onCancel={(event) => {
         event.preventDefault();
+        dismiss();
+      }}
+      onClose={() => {
+        if (state.phase === "installing") {
+          if (dialog.current?.open === false) {
+            dialog.current.showModal();
+          }
 
-        if (state.phase === "available") {
-          setDismissed(state.update.version);
-        } else if (state.phase === "failed") {
-          setAcknowledged(state);
+          return;
         }
+
+        dismiss();
       }}
     >
       <header className="settings-head">

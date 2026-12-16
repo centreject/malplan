@@ -405,17 +405,27 @@ export function cardErrors(card: Card, appliesFrom?: string): CardErrors {
 
   if (card.date === "") {
     errors.date = "날짜를 고르세요.";
+  } else if (!isRealDate(card.date)) {
+    errors.date = "올바른 날짜를 입력하세요.";
   }
 
-  if (!card.repeat && card.endDate !== "" && card.endDate < card.date) {
-    errors.endDate = "종료일이 시작일보다 빠릅니다.";
+  if (!card.repeat && card.endDate !== "") {
+    if (!isRealDate(card.endDate)) {
+      errors.endDate = "올바른 날짜를 입력하세요.";
+    } else if (isRealDate(card.date) && card.endDate < card.date) {
+      errors.endDate = "종료일이 시작일보다 빠릅니다.";
+    }
   }
 
-  if (card.repeat && card.until !== "" && card.until < card.date) {
-    errors.until = "종료일이 시작일보다 빠릅니다.";
-  } else if (card.repeat && card.until !== "" && appliesFrom !== undefined && card.until < appliesFrom) {
-    // The edit starts on that date: an end before it would leave nothing to apply it to.
-    errors.until = "이후 전부에 적용할 때는 종료일이 고른 날짜보다 빠를 수 없습니다.";
+  if (card.repeat && card.until !== "") {
+    if (!isRealDate(card.until)) {
+      errors.until = "올바른 날짜를 입력하세요.";
+    } else if (isRealDate(card.date) && card.until < card.date) {
+      errors.until = "종료일이 시작일보다 빠릅니다.";
+    } else if (appliesFrom !== undefined && card.until < appliesFrom) {
+      // The edit starts on that date: an end before it would leave nothing to apply it to.
+      errors.until = "이후 전부에 적용할 때는 종료일이 고른 날짜보다 빠를 수 없습니다.";
+    }
   }
 
   if (card.repeat && card.freq === "weekly" && card.weekdays.length === 0) {

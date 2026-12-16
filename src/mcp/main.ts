@@ -46,20 +46,24 @@ class NodeFolder implements Backend {
     await mkdir(this.#dir, { recursive: true });
     const tempPath = join(this.#dir, `${name}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
     const temp = await open(tempPath, "w");
+    let closed = false;
 
     // On disk before the rename, as the app's sync_write: a crash must not leave an empty file in place of the old one.
     try {
       await temp.writeFile(content, "utf8");
       await temp.sync();
+      await temp.close();
+      closed = true;
+      await rename(tempPath, join(this.#dir, name));
     } catch (error) {
-      await temp.close().catch(() => undefined);
+      if (!closed) {
+        await temp.close().catch(() => undefined);
+      }
+
       await unlink(tempPath).catch(() => undefined);
 
       throw error;
     }
-
-    await temp.close();
-    await rename(tempPath, join(this.#dir, name));
   }
 
   async append(name: string, line: string) {

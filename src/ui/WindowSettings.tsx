@@ -1,11 +1,11 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  applyShortcut,
-  comboFromKey,
   applyWindowBehaviour,
   closesToTray,
+  comboFromKey,
+  commitShortcutChange,
   loadAppSettings,
   saveAppSettings,
   shortcutLabel,
@@ -21,40 +21,51 @@ export function WindowSettings() {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [autostartError, setAutostartError] = useState<string>();
   const [recording, setRecording] = useState(false);
+  const shortcutRequest = useRef(0);
+  const confirmedShortcut = useRef({ enabled: settings.shortcut, combo: settings.combo });
 
   useEffect(() => {
     if (desktop) {
       isEnabled().then(setAutostart, () => setAutostart(false));
-      void shortcutStatus().then(setShortcutError);
+      void shortcutStatus().then((error) => {
+        if (shortcutRequest.current === 0) {
+          setShortcutError(error);
+        }
+      });
     }
   }, [desktop]);
 
   const update = (next: AppSettings) => {
+    const shortcutChanged = next.shortcut !== settings.shortcut || next.combo !== settings.combo || (next.shortcut && shortcutError !== null);
+
     setSettings(next);
-    saveAppSettings(next);
-    void applyWindowBehaviour(next);
 
-    if (next.shortcut !== settings.shortcut || next.combo !== settings.combo || (next.shortcut && shortcutError !== null)) {
-      const previousCombo = settings.combo;
-      const previousShortcut = settings.shortcut;
-      const comboChanged = next.combo !== previousCombo;
+    if (!shortcutChanged) {
+      // Preserve whichever shortcut is persisted while an async shortcut change may be settling.
+      saveAppSettings({ ...loadAppSettings(), tray: next.tray, closeToTray: next.closeToTray });
+      void applyWindowBehaviour(next);
 
-      void applyShortcut(next.shortcut, next.combo).then(async (error) => {
-        // A combo another program holds is not kept: revert only the combo so concurrent tray/close toggles stay intact.
-        if (error !== null && comboChanged) {
-          setSettings((current) => {
-            const reverted = { ...current, combo: previousCombo };
-
-            saveAppSettings(reverted);
-
-            return reverted;
-          });
-          await applyShortcut(previousShortcut, previousCombo);
-        }
-
-        setShortcutError(error);
-      });
+      return;
     }
+
+    const request = shortcutRequest.current + 1;
+
+    shortcutRequest.current = request;
+
+    const rollback = next.combo !== confirmedShortcut.current.combo ? confirmedShortcut.current : undefined;
+
+    void commitShortcutChange(next.shortcut, next.combo, rollback).then((settled) => {
+      if (settled.error === null) {
+        confirmedShortcut.current = { enabled: next.shortcut, combo: settled.combo };
+      }
+
+      if (shortcutRequest.current !== request) {
+        return;
+      }
+
+      setSettings((current) => (current.combo === settled.combo ? current : { ...current, combo: settled.combo }));
+      setShortcutError(settled.error);
+    });
   };
 
   const toggleAutostart = async (on: boolean) => {

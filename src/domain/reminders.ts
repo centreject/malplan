@@ -175,7 +175,7 @@ export function dueReminders(
 
   // Same morning window and once-a-day key; only looked up in that window, every minute would cost more.
   const morning = toMinutes >= UNDECIDED_SUMMARY_AT && toMinutes < UNDECIDED_SUMMARY_UNTIL;
-  const overdue = morning ? overdueTasks(items, today) : [];
+  const overdue = morning ? overdueTasks(items, today).filter((o) => o.item.remindMinutes !== NO_REMINDER) : [];
 
   if (overdue.length > 0) {
     reminders.push({

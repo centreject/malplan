@@ -50,6 +50,9 @@ const SLOT_BY_WORD = new Map<string, Slot>([
   ["아침", "morning"], ["점심", "lunch"], ["저녁", "dinner"], ["밤", "night"],
 ]);
 
+/** Boundary after a standalone slot word: end, punctuation, space, or a particle cleanRest strips. */
+const SLOT_END = "(?=$|[\\s\\d,.!?~·()\\-]|(?:에|에는|에도|엔|쯤|경|부터|까지)(?=$|[\\s,.!?~]))";
+
 const WEEKDAY_END = "(?=[,\\s·]|$|(?:에|에는|에도|엔|부터|까지)(?=[,\\s·]|$))";
 
 const FULL_WEEKDAY = `[일월화수목금토]요일${WEEKDAY_END}`;
@@ -1652,20 +1655,21 @@ function takeTime(scanner: Scanner, flags: Flag[]): ParsedTime | undefined {
     return { kind: "exact", start: { hour, minute: 0 } };
   }
 
+  // A slot word on its own or with a stripped particle ("내일 저녁에 회의", "밤에 빨래"): cut it from the title.
+  // Non-stripped particles ("점심은 회식") fall through to `glued` so no orphan particle stays in the title.
+  const slotWord = scanner.take(new RegExp(`(?<![가-힣])(?:아침|점심|저녁|밤)${SLOT_END}`));
+  const slot = SLOT_BY_WORD.get(slotWord?.[0] ?? "");
+
+  if (slot !== undefined) {
+    return { kind: "slot", slot };
+  }
+
   // Glued to a noun ("저녁약속", "점심모임") the word sets the slot but stays in the title. 밤 is left out: "밤샘".
   // "퇴근하고", "퇴근 후", "퇴근길" mean the evening and stay in the title too.
   const glued = /(?<![가-힣])(아침|점심|저녁)(?=[가-힣])|(?<![가-힣])퇴근(?:하고|\s*후|길)/.exec(scanner.rest);
   const gluedSlot = glued === null ? undefined : glued[1] === undefined ? "dinner" : SLOT_BY_WORD.get(glued[1]);
 
-  if (gluedSlot !== undefined) {
-    return { kind: "slot", slot: gluedSlot };
-  }
-
-  // A word of its own, or with a particle ("밤에"): 밤 inside "밤샘", "알밤", "밤하늘" is no time and is not cut.
-  const slotWord = scanner.take(new RegExp(`(?<![가-힣])(?:아침|점심|저녁|밤)${WORD_END}`));
-  const slot = SLOT_BY_WORD.get(slotWord?.[0] ?? "");
-
-  return slot === undefined ? undefined : { kind: "slot", slot };
+  return gluedSlot === undefined ? undefined : { kind: "slot", slot: gluedSlot };
 }
 
 /** Hour 0-24 and minute 0-59; "25시" is not a time. */

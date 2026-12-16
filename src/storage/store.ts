@@ -272,12 +272,13 @@ export class SyncStore {
    * Decides from the last load() plus this device's writes since, so it is cheap when not due.
    */
   async compactIfDue(threshold: number): Promise<boolean> {
+    const now = this.#now();
     const seen = new Map(Object.entries(this.#snapshot.seen));
     const lastWrite = (device: string) => (this.#logs.get(device) ?? []).reduce((latest, c) => Math.max(latest, c.ts), seen.get(device) ?? -Infinity);
-    const active = (device: string) => device === this.#deviceId || lastWrite(device) > this.#now() - ACTIVE_WITHIN_MS;
+    const active = (device: string) => device === this.#deviceId || lastWrite(device) > now - ACTIVE_WITHIN_MS;
     const devices = [...new Set([...this.#logs.keys(), ...Object.keys(this.#snapshot.seen), this.#deviceId])].filter(active).toSorted();
-    // Entries already folded but kept for a while (PRUNE_AFTER_MS) are not pending.
-    const pending = [...this.#logs.values()].flat().filter((c) => c.ts > (seen.get(c.device) ?? -Infinity)).length;
+    // Entries already folded (ts <= seen) or dated ahead of our clock (which compact() leaves unfolded) are not pending.
+    const pending = [...this.#logs.values()].flat().filter((c) => c.ts > (seen.get(c.device) ?? -Infinity) && c.ts <= now).length;
 
     if (devices[0] !== this.#deviceId || pending <= threshold || this.#snapshotUnreadable) {
       return false;
@@ -286,13 +287,26 @@ export class SyncStore {
     // No snapshot in sight: only a device that has been writing here for a while may make the first one.
     const firstOwn = (this.#logs.get(this.#deviceId) ?? []).find(isReal);
 
-    if (this.#snapshot.compactedAt === 0 && (firstOwn === undefined || this.#now() - firstOwn.ts < FIRST_COMPACT_AFTER_MS)) {
+    if (this.#snapshot.compactedAt === 0 && (firstOwn === undefined || now - firstOwn.ts < FIRST_COMPACT_AFTER_MS)) {
       return false;
     }
 
     await this.compact();
 
     return true;
+  }
+
+  /** Field names currently stored for an entity (even while tombstoned), so reviving an id can clear stale fields. */
+  storedFields(entity: EntityKind, id: string): string[] {
+    const names: string[] = [];
+
+    for (const change of this.#state.values()) {
+      if (change.entity === entity && change.id === id && change.field !== DELETED && change.value !== null) {
+        names.push(change.field);
+      }
+    }
+
+    return names;
   }
 
   entities(): Entities {

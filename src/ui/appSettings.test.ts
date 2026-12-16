@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closesToTray, comboFromKey, parseAppSettings, shortcutLabel } from "./appSettings";
+import { closesToTray, comboFromKey, createShortcutQueue, parseAppSettings, shortcutLabel, type AppSettings } from "./appSettings";
 
 const DEFAULT_COMBO = "CommandOrControl+Alt+KeyM";
 
@@ -41,5 +41,43 @@ describe("comboFromKey", () => {
     expect(shortcutLabel("CommandOrControl+Shift+KeyK")).toBe("Ctrl+Shift+K");
     expect(shortcutLabel("Alt+Digit1")).toBe("Alt+1");
     expect(shortcutLabel(DEFAULT_COMBO)).toBe("Ctrl+Alt+M");
+  });
+});
+
+describe("createShortcutQueue", () => {
+  it("rolls back a conflicting combo in storage, preserves concurrent tray changes, and clears status()", async () => {
+    let stored: AppSettings = { tray: true, closeToTray: true, shortcut: true, combo: DEFAULT_COMBO };
+    const calls: string[] = [];
+
+    const queue = createShortcutQueue({
+      load: () => stored,
+      save: (next) => {
+        stored = next;
+      },
+      register: async (enabled, combo) => {
+        calls.push(`${enabled ? "on" : "off"}:${combo}`);
+
+        return combo === "Alt+KeyA" ? "taken" : null;
+      },
+    });
+
+    const first = queue.commit(true, "Alt+KeyA", { enabled: true, combo: DEFAULT_COMBO });
+
+    // A concurrent tray toggle while registration is in flight must not be lost on rollback.
+    stored = { ...stored, tray: false };
+
+    expect(await first).toEqual({ combo: DEFAULT_COMBO, error: "taken" });
+    expect(stored).toEqual({ tray: false, closeToTray: true, shortcut: true, combo: DEFAULT_COMBO });
+    expect(await queue.status()).toBeNull();
+    expect(calls).toEqual(["on:Alt+KeyA", `on:${DEFAULT_COMBO}`]);
+
+    // A quick valid combo queued after a conflicting one still finishes with the valid combo persisted.
+    const conflict = queue.commit(true, "Alt+KeyA", { enabled: true, combo: DEFAULT_COMBO });
+    const valid = queue.commit(true, "Alt+KeyB", { enabled: true, combo: DEFAULT_COMBO });
+
+    expect(await conflict).toEqual({ combo: DEFAULT_COMBO, error: "taken" });
+    expect(await valid).toEqual({ combo: "Alt+KeyB", error: null });
+    expect(stored.combo).toBe("Alt+KeyB");
+    expect(await queue.status()).toBeNull();
   });
 });

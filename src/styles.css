@@ -1290,50 +1290,40 @@ ul {
   font-size: 11px;
 }
 
-/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard.
-   Keep overflow visible here so ::before's -16px hover cushion stays outside and never inflates scrollbars. */
+/* A crowded day's full list, unfolded in place: pointed at or pinned (see MonthPane), or reached by keyboard. */
 .month-full {
   position: absolute;
   inset: -1px -1px auto;
   z-index: 2;
   display: none;
+  gap: 3px;
   min-width: 180px;
+  padding: 30px 8px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 16%, transparent);
 }
 
-.month-full-list {
-  display: grid;
-  gap: 3px;
-  max-height: 260px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 30px 8px 8px;
-  list-style: none;
-}
-
-.month-week .month-cell:last-child .month-full {
+/* The last two columns would run past the right edge. */
+.month-week .month-cell:nth-last-child(-n+2) .month-full {
   inset: -1px -1px auto auto;
 }
 
-.month-week:last-child .month-full {
+/* No room below in the window (see unfoldList.ts). */
+.month-full.opens-up {
   inset: auto -1px -1px;
-}
-
-.month-week:last-child .month-full-list {
   padding: 8px;
 }
 
-.month-week:last-child .month-cell:last-child .month-full {
+.month-week .month-cell:nth-last-child(-n+2) .month-full.opens-up {
   inset: auto -1px -1px auto;
 }
 
 .month-cell.is-unfolded .month-full,
-.month-cell:focus-visible .month-full,
-.month-cell:has(:focus-visible) .month-full {
-  display: block;
+.month-cell:not(.is-dismissed):focus-visible .month-full,
+.month-cell:not(.is-dismissed):has(:focus-visible) .month-full {
+  display: grid;
 }
 
 /* ───────── Theme signatures ───────── */
@@ -1460,11 +1450,11 @@ ul {
     min-height: 100%;
   }
 
-  /* The stacked panes scroll as one page; the sentence input stays in reach above them. */
+  /* The stacked panes scroll as one page; stay above unfolded month cells (z-index: 2). */
   .top-bar {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 5;
     background: var(--bg);
   }
 
@@ -1597,13 +1587,29 @@ ul {
   color: var(--accent);
 }
 
+/* A short window has room for the whole list neither below nor above its button: there it shrinks to the room left and
+   scrolls. Needs `height: auto` on the popover (the browser's own fit-content would not shrink), and to be among the
+   first five fallbacks: Chromium tries no more. */
+@position-try --pop-clamp-below {
+  inset: anchor(bottom) auto 12px anchor(left);
+  margin: 6px 0 0;
+  min-height: 160px;
+}
+
+@position-try --pop-clamp-above {
+  inset: 12px auto anchor(top) anchor(left);
+  margin: 0 0 6px;
+  min-height: 160px;
+}
+
 /* Anchored under the filter button; the browser centres it if anchors are unsupported. */
 .all-filter {
   position-anchor: --all-filter;
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  height: auto;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --pop-clamp-below, --pop-clamp-above;
   margin: 6px 0 0;
   min-width: 180px;
   max-height: calc(100vh - 24px);
@@ -3075,7 +3081,8 @@ ul {
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  height: auto;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --pop-clamp-below, --pop-clamp-above;
   width: 248px;
   max-height: calc(100vh - 24px);
   overflow-y: auto;

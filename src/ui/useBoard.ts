@@ -8,7 +8,7 @@ import { AuthExpiredError, GOOGLE_CLIENT } from "../storage/googleAuth";
 import { boardChanges, boardFromEntities, boardWrites, reuseUnchanged, type Board } from "../storage/board";
 import * as v from "valibot";
 import { loadStored, saveStored } from "../storage/localStore";
-import { EntityKindSchema, JsonSchema } from "../storage/schema";
+import { EntityKindSchema, JsonSchema, type EntityKind } from "../storage/schema";
 import { copyInto, Outbox, SyncStore, type Backend } from "../storage/store";
 import { report } from "./report";
 
@@ -92,7 +92,9 @@ export function useBoard(seed: () => Board) {
   /** Queues the change; it is written once the store is ready (still loading, a failed load, or a folder switch). */
   const write = useCallback(
     (prev: Board, next: Board) => {
-      outbox.add(boardWrites(prev, next), Date.now());
+      const known = (entity: EntityKind, id: string) => store.current?.storedFields(entity, id) ?? [];
+
+      outbox.add(boardWrites(prev, next, known), Date.now());
       queue.current = queue.current.then(() => flush(store.current));
       setEditsToSend((n) => n + 1);
     },
@@ -216,6 +218,8 @@ export function useBoard(seed: () => Board) {
     let retry: number | undefined;
 
     void (async () => {
+      const editsBefore = edits.current;
+
       if (attempt > 0) {
         report(`load retry ${attempt}`);
       }
@@ -233,6 +237,8 @@ export function useBoard(seed: () => Board) {
 
       store.current = target;
       backend.current = opened;
+
+      let editsAfterFlush = edits.current;
 
       // Edits made before the store was ready go out first, and seeding runs in the same queue so a concurrent
       // update() never interleaves with seed().
@@ -261,6 +267,9 @@ export function useBoard(seed: () => Board) {
         if (target.isUnused("category")) {
           await target.seed(boardWrites(EMPTY, seedRef.current()));
         }
+
+        await flush(target);
+        editsAfterFlush = edits.current;
       });
 
       queue.current = prepared.catch(() => undefined);
@@ -274,24 +283,30 @@ export function useBoard(seed: () => Board) {
       const loaded = boardFromEntities(target.entities());
 
       setErrors([...target.errors, ...loaded.errors]);
-      show(loaded.board);
+
+      // Keep the screen when an in-session edit made during load has not flushed into `target` yet.
+      if (edits.current === editsBefore || (edits.current === editsAfterFlush && outbox.size === 0)) {
+        show(reuseUnchanged(current.current, loaded.board));
+      }
+
       setLoadFailed(false);
       setReady(true);
     })().catch((error: Error | string) => {
+      if (cancelled) {
+        return;
+      }
+
       report(`load failed: ${errorText(error)}`);
       setErrors([`불러오기 실패: ${errorText(error)}. 잠시 뒤 다시 시도합니다.`]);
       setLoadFailed(true);
-
-      if (!cancelled) {
-        retry = window.setTimeout(() => setAttempt((n) => n + 1), REFRESH_MS);
-      }
+      retry = window.setTimeout(() => setAttempt((n) => n + 1), REFRESH_MS);
     });
 
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
     };
-  }, [dir, attempt, show, flush]);
+  }, [dir, attempt, show, flush, outbox]);
 
   useEffect(() => {
     if (!ready) {

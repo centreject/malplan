@@ -1,5 +1,5 @@
 import { ChevronDown, Plus } from "lucide-react";
-import { Fragment, useContext, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { DayMenu, ItemMenu } from "./ContextMenu";
 import { addDays, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { categoryClass } from "../domain/categories";
@@ -11,6 +11,7 @@ import { ItemMark, PaneHeader } from "./parts";
 import { MonthPicker } from "./MonthPicker";
 import { CategoryChecklist } from "./TabEditor";
 import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { placeList } from "./unfoldList";
 
 type MonthPaneProps = {
   year: number;
@@ -64,6 +65,8 @@ export function MonthPane(props: MonthPaneProps) {
   // until the day is clicked again, somewhere else is clicked, or Escape. The same rules as the missed-dates popup.
   const [pinned, setPinned] = useState<IsoDate>();
   const [hovered, setHovered] = useState<IsoDate>();
+  /** Keyboard-focused cell dismissed via Escape: hides its unfolded list until focus leaves or the cell is activated. */
+  const [dismissed, setDismissed] = useState<IsoDate>();
   /** The day an item is being dragged over. */
   const [dropOn, setDropOn] = useState<IsoDate>();
   // One day of the grid is in the Tab order (the one last focused, else the selected one, else the 1st); arrows move
@@ -71,6 +74,11 @@ export function MonthPane(props: MonthPaneProps) {
   const [focused, setFocused] = useState<IsoDate>();
   const firstOfMonth = cells.find((date) => partsOf(date).month === props.month) ?? cells[0];
   const tabStop = [focused, props.selected].find((date) => date !== undefined && cells.includes(date)) ?? firstOfMonth;
+
+  // After every render: the list may have opened, or an open one gained or lost items.
+  useLayoutEffect(() => {
+    grid.current?.querySelectorAll<HTMLElement>(".month-cell.is-unfolded").forEach(placeList);
+  });
 
   /** ←/→ a day, ↑/↓ a week, within the days shown. */
   const moveFocus = (event: React.KeyboardEvent<HTMLElement>, date: IsoDate) => {
@@ -241,7 +249,15 @@ export function MonthPane(props: MonthPaneProps) {
               role="gridcell"
               tabIndex={date === tabStop ? 0 : -1}
               onFocus={(event) => {
+                // Keyboard focus opens the list by CSS alone.
+                placeList(event.currentTarget);
+
                 if (event.target === event.currentTarget) setFocused(date);
+              }}
+              onBlur={(event) => {
+                if (dismissed === date && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+                  setDismissed(undefined);
+                }
               }}
               className={[
                 "month-cell",
@@ -249,6 +265,7 @@ export function MonthPane(props: MonthPaneProps) {
                 date === props.today ? "is-today" : "",
                 date === props.selected ? "is-selected" : "",
                 occurrences.length > limit && (date === pinned || date === hovered) ? "is-unfolded" : "",
+                date === dismissed ? "is-dismissed" : "",
                 date === dropOn ? "is-drop" : "",
               ].join(" ")}
               data-date={date}
@@ -277,17 +294,28 @@ export function MonthPane(props: MonthPaneProps) {
               onMouseLeave={() => setHovered(undefined)}
               onClick={() => {
                 props.onSelect(date);
+                setDismissed(undefined);
 
                 if (occurrences.length > limit) {
                   setPinned((current) => (current === date ? undefined : date));
                 }
               }}
               onKeyDown={(event) => {
+                if (event.key === "Escape" && occurrences.length > limit) {
+                  setPinned(undefined);
+                  setHovered(undefined);
+                  setDismissed(date);
+
+                  return;
+                }
+
                 if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                   if (event.key === " ") {
                     event.preventDefault();
                   }
 
+                  // Opens a list closed with Escape again.
+                  setDismissed(undefined);
                   props.onSelect(date);
                 }
 
@@ -319,36 +347,43 @@ export function MonthPane(props: MonthPaneProps) {
                     </button>
                     {/* "+n" ends the last row it continues, so it reads as "and n more". */}
                     {index === limit - 1 && occurrences.length > limit && (
-                      <span className="month-more" onMouseEnter={() => setHovered(date)} aria-label={`외 ${occurrences.length - limit}개`}>+{occurrences.length - limit}</span>
+                      <span
+                        className="month-more"
+                        onMouseEnter={() => {
+                          setDismissed(undefined);
+                          setHovered(date);
+                        }}
+                        aria-label={`외 ${occurrences.length - limit}개`}
+                      >
+                        +{occurrences.length - limit}
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
               {occurrences.length > limit && (
-                <div className="month-full">
-                  <ul className="month-full-list" aria-label={`${month}월 ${day}일 전체`}>
-                    {occurrences.map(({ item, done }) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className={`month-item item-open ${done ? "is-done" : ""}`}
-                          draggable
-                          onDragStart={(event) => startDrag(event, item.id, date)}
-                          onClick={(event) => {
-                            // The cell around it would pin or unpin its full list too.
-                            event.stopPropagation();
-                            props.onEdit(item, date);
-                          }}
-                          onContextMenu={(event) => openMenu(event, item, date)}
-                        >
-                          <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
-                          <span className="month-item-time num">{startLabel(item.time)}</span>
-                          <span className="month-item-title">{item.title}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <ul className="month-full" aria-label={`${month}월 ${day}일 전체`}>
+                  {occurrences.map(({ item, done }) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className={`month-item item-open ${done ? "is-done" : ""}`}
+                        draggable
+                        onDragStart={(event) => startDrag(event, item.id, date)}
+                        onClick={(event) => {
+                          // The cell around it would pin or unpin its full list too.
+                          event.stopPropagation();
+                          props.onEdit(item, date);
+                        }}
+                        onContextMenu={(event) => openMenu(event, item, date)}
+                      >
+                        <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
+                        <span className="month-item-time num">{startLabel(item.time)}</span>
+                        <span className="month-item-title">{item.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           );

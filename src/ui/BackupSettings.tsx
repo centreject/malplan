@@ -77,8 +77,19 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
       return;
     }
 
+    let text: string;
+
+    try {
+      text = await file.text();
+    } catch (error) {
+      setCalendar(undefined);
+      setNotice({ text: `${file.name}: 파일을 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`, warnings: [] });
+
+      return;
+    }
+
     // Times written in UTC or another zone are moved to this device's zone.
-    const read = parseIcs(await file.text(), Intl.DateTimeFormat().resolvedOptions().timeZone, "");
+    const read = parseIcs(text, Intl.DateTimeFormat().resolvedOptions().timeZone, "");
 
     setCalendar(read.items.length === 0 ? undefined : { name: file.name, ...read });
     setNotice(
@@ -93,7 +104,18 @@ export function BackupSettings({ board, today, onRestore, onImport }: BackupSett
       return;
     }
 
-    const backup = parseBackup(await file.text());
+    let text: string;
+
+    try {
+      text = await file.text();
+    } catch (error) {
+      setPicked(undefined);
+      setNotice({ text: `${file.name}: 파일을 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`, warnings: [] });
+
+      return;
+    }
+
+    const backup = parseBackup(text);
 
     setPicked(backup === undefined ? undefined : { name: file.name, backup });
     setNotice(
