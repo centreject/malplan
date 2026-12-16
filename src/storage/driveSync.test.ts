@@ -634,6 +634,128 @@ describe("syncWithDrive", () => {
     expect(localLog).toContain("MCP 2");
     expect(localLog).toContain("MCP 3");
   });
+
+  test("pulling a newer compacted snapshot fast-forwards instead of resurrecting purged fields or expired tombstones", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    const beforePurge = JSON.stringify({
+      version: 1,
+      compactedAt: 1000,
+      seen: { a: 1000, b: 1000 },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "gone", field: "title", value: "지운 일정" },
+        { ts: 1000, device: "a", entity: "item", id: "keep", field: "title", value: "남은 일정" },
+      ],
+    });
+
+    await a.folder.write("snapshot.json", beforePurge);
+    await a.sync();
+    await b.sync();
+
+    // Device A compacts after deleting "gone" and purging its fields (and later expiring its tombstone).
+    const afterPurge = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000, b: 5000 },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "keep", field: "title", value: "남은 일정" },
+      ],
+    });
+
+    await a.folder.write("snapshot.json", afterPurge);
+    await a.sync();
+
+    const pulledByB = await b.sync();
+
+    expect(pulledByB.pushed).toEqual([]);
+    expect(pulledByB.pulled).toEqual(["snapshot.json"]);
+    expect(drive.content("snapshot.json")).toBe(afterPurge);
+    await b.store.load();
+    expect(title(b.store, "gone")).toBeUndefined();
+    expect(title(b.store, "keep")).toBe("남은 일정");
+  });
+
+  test("two-way snapshot merge does not resurrect older fields of a tombstone already purged on either side", () => {
+    const purgedSide = JSON.stringify({
+      version: 1,
+      compactedAt: 5000,
+      seen: { a: 5000, b: 2000 },
+      entities: [
+        { ts: 2000, device: "a", entity: "item", id: "gone", field: "_deleted", value: true },
+      ],
+    });
+
+    const staleSide = JSON.stringify({
+      version: 1,
+      compactedAt: 4000,
+      seen: { a: 1000, b: 4000 },
+      entities: [
+        { ts: 1000, device: "a", entity: "item", id: "gone", field: "title", value: "지운 일정" },
+        { ts: 4000, device: "b", entity: "item", id: "live", field: "title", value: "새 일정" },
+      ],
+    });
+
+    const merged = parseSnapshot(mergeSnapshots(staleSide, purgedSide, [])).snapshot;
+
+    expect(snapshotEntries(merged)).not.toContain('item:gone:title="지운 일정"');
+    expect(snapshotEntries(merged)).toContain("item:gone:_deleted=true");
+    expect(snapshotEntries(merged)).toContain('item:live:title="새 일정"');
+  });
+
+  test("steady-state MCP writes alongside a remote snapshot update do not fold MCP lines into snapshot.json", async () => {
+    const drive = new FakeDrive();
+    const a = device("a", drive);
+    const b = device("b", drive);
+
+    await a.folder.write("snapshot.json", JSON.stringify({ version: 1, compactedAt: 1000, seen: { a: 1000 }, entities: [] }));
+    await a.folder.write("log-mcp-pc-b.jsonl", mcpLine(1, "mcp-pc-b"));
+    await a.sync();
+    await b.sync();
+
+    // A compacts a newer snapshot while B's MCP server appends a new line.
+    const nextSnap = JSON.stringify({
+      version: 1,
+      compactedAt: 2000,
+      seen: { a: 2000 },
+      entities: [{ ts: 2000, device: "a", entity: "item", id: "a1", field: "title", value: "A 일정" }],
+    });
+
+    await a.folder.write("snapshot.json", nextSnap);
+    await a.sync();
+    await b.folder.append("log-mcp-pc-b.jsonl", mcpLine(2, "mcp-pc-b"));
+
+    const round = await b.sync();
+
+    expect(round.pushed).toEqual(["log-mcp-pc-b.jsonl"]);
+    expect(drive.content("snapshot.json")).toBe(nextSnap);
+  });
+
+  test("starter defaults seeded into an empty folder never resurrect deleted categories in Drive's snapshot", async () => {
+    const drive = new FakeDrive();
+
+    await drive.create(
+      "snapshot.json",
+      JSON.stringify({ version: 1, compactedAt: 50_000, seen: { a: 50_000 }, entities: [] }),
+    );
+    await drive.create("log-a.jsonl", "");
+
+    const local = new MemoryBackend();
+
+    await local.write(
+      "log-a.jsonl",
+      `${JSON.stringify({ ts: 1, device: "a", entity: "category", id: "work", field: "name", value: "회사" })}\n`,
+    );
+
+    await syncWithDrive(local, drive, "a", {});
+
+    const reopened = new SyncStore(local, "a", () => 60_000);
+
+    await reopened.load();
+    expect(reopened.entities().category).toEqual([]);
+    expect(parseSnapshot(drive.content("snapshot.json") ?? "").snapshot.entities).toEqual([]);
+  });
 });
 
 describe("driveFailureNote", () => {

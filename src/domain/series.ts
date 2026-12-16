@@ -19,12 +19,12 @@ export function editOccurrence(
 
   if (rule === undefined || scope === "all" || (scope === "future" && !hasEarlierOccurrence(rule, date))) {
     const replacement: Item =
-      scope === "future" &&
-      rule !== undefined &&
-      edited.when.kind === "recurring" &&
-      edited.when.rule.start === rule.start &&
-      rule.start < date
-        ? { ...edited, when: { kind: "recurring", rule: { ...edited.when.rule, start: date } } }
+      scope === "future" && rule !== undefined
+        ? edited.when.kind === "recurring"
+          ? edited.when.rule.start === rule.start && rule.start < date
+            ? { ...edited, when: { kind: "recurring", rule: { ...edited.when.rule, start: date } } }
+            : edited
+          : carryDone(edited, original, date)
         : edited;
 
     return items.map((item) => (item.id === original.id ? replacement : item));

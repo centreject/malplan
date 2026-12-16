@@ -239,6 +239,23 @@ export function useBoard(seed: () => Board) {
       const prepared = queue.current.then(async () => {
         await flush(target);
 
+        // Drive connected on an empty folder: pull from Drive first so starter categories are never seeded over synced data.
+        const activeDrive = driveRef.current;
+
+        if (activeDrive !== undefined && !driveAuthExpired.current && target.isUnused("category") && target.isUnused("item")) {
+          try {
+            await activeDrive.round(opened, () => driveRef.current === activeDrive);
+
+            if (driveRef.current === activeDrive) {
+              setDriveNote(undefined);
+            }
+
+            await target.load();
+          } catch {
+            // Offline or auth error: fall through so the local empty folder still gets starter categories.
+          }
+        }
+
         // A folder that never held a category is new, even if an item typed before the load was saved first.
         // One whose categories the user deleted is not: they stay deleted.
         if (target.isUnused("category")) {

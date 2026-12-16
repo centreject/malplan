@@ -184,4 +184,18 @@ describe("first real occurrence after rule.start (2026-12-15)", () => {
 
     expect(editOccurrence([startedMonday], startedMonday, turnedOff, "2026-10-07", "future", newId)).toEqual([turnedOff]);
   });
+
+  test("turning repeat off with future on the first real occurrence carries only that occurrence's done mark", () => {
+    const withDone: Item = { ...startedMonday, done: ["2026-10-07", "2026-10-14"] };
+    const movedDone: Item = { ...withDone, when: { kind: "single", date: "2026-10-08" } };
+    const [savedDone] = editOccurrence([withDone], withDone, movedDone, "2026-10-07", "future", newId);
+
+    expect(savedDone?.done).toEqual(["2026-10-08"]);
+
+    const onlyLaterDone: Item = { ...startedMonday, done: ["2026-10-14"] };
+    const movedUndone: Item = { ...onlyLaterDone, when: { kind: "single", date: "2026-10-14" } };
+    const [savedUndone] = editOccurrence([onlyLaterDone], onlyLaterDone, movedUndone, "2026-10-07", "future", newId);
+
+    expect(savedUndone?.done).toEqual([]);
+  });
 });

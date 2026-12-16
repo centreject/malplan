@@ -325,28 +325,30 @@ export function MonthPane(props: MonthPaneProps) {
                 ))}
               </ul>
               {occurrences.length > limit && (
-                <ul className="month-full" aria-label={`${month}월 ${day}일 전체`}>
-                  {occurrences.map(({ item, done }) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        className={`month-item item-open ${done ? "is-done" : ""}`}
-                        draggable
-                        onDragStart={(event) => startDrag(event, item.id, date)}
-                        onClick={(event) => {
-                        // The cell around it would pin or unpin its full list too.
-                        event.stopPropagation();
-                        props.onEdit(item, date);
-                      }}
-                        onContextMenu={(event) => openMenu(event, item, date)}
-                      >
-                        <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
-                        <span className="month-item-time num">{startLabel(item.time)}</span>
-                        <span className="month-item-title">{item.title}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <div className="month-full">
+                  <ul className="month-full-list" aria-label={`${month}월 ${day}일 전체`}>
+                    {occurrences.map(({ item, done }) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`month-item item-open ${done ? "is-done" : ""}`}
+                          draggable
+                          onDragStart={(event) => startDrag(event, item.id, date)}
+                          onClick={(event) => {
+                            // The cell around it would pin or unpin its full list too.
+                            event.stopPropagation();
+                            props.onEdit(item, date);
+                          }}
+                          onContextMenu={(event) => openMenu(event, item, date)}
+                        >
+                          <ItemMark category={categoryOf(item)} task={item.kind === "task"} done={done} />
+                          <span className="month-item-time num">{startLabel(item.time)}</span>
+                          <span className="month-item-title">{item.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           );

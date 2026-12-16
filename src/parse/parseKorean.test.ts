@@ -1191,3 +1191,117 @@ describe("PR #21 review (2026-12-15)", () => {
     expect(parseKorean("30분 뒤 전화", today, 10 * 60)).toMatchObject({ time: { kind: "exact", start: { hour: 10, minute: 30 } }, rest: "전화" });
   });
 });
+
+describe("v0.2.33 post-merge regression fixes (2026-12-16)", () => {
+  test("takeRelativeTime ignores offsets after any timed event or future date, and is not blocked by non-clock words", () => {
+    expect(parseKorean("3시 회의 끝나고 30분 뒤 전화", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+      rest: "회의 끝나고 30분 뒤 전화",
+    });
+    expect(parseKorean("15:00 회의 끝나고 30분 뒤 전화", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+      rest: "회의 끝나고 30분 뒤 전화",
+    });
+    expect(parseKorean("14시 1시간 30분 뒤에 회의", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 14, minute: 0 } },
+      rest: "1시간 30분 뒤에 회의",
+    });
+    expect(parseKorean("정오 회의 후 30분 뒤 전화", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 12, minute: 0 } },
+    });
+    expect(parseKorean("3pm 회의 후 30분 뒤 전화", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 15, minute: 0 } },
+    });
+    expect(parseKorean("내일 10분 뒤 회의", today, 10 * 60)).toEqual({
+      date: single("2026-10-06"),
+      flags: [],
+      rest: "10분 뒤 회의",
+    });
+    expect(parseKorean("D-3 시험 후 10분 뒤 출발", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 10, minute: 10 } },
+    });
+    expect(parseKorean("3시청 후문에서 10분 뒤 만남", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 10, minute: 10 } },
+    });
+    expect(parseKorean("S22 시리즈 후속 10분 뒤 공개", today, 10 * 60)).toMatchObject({
+      time: { kind: "exact", start: { hour: 10, minute: 10 } },
+    });
+  });
+
+  test("spoken corrections never inject midnight-shifted dates and handle relative times and repeats", () => {
+    expect(parseKorean("자정이 아니라 오후 11시 회의", today)).toEqual({
+      time: { kind: "exact", start: { hour: 23, minute: 0 } },
+      flags: [],
+      rest: "회의",
+    });
+    expect(parseKorean("내일 밤 12시가 아니라 11시 회의", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "exact", start: { hour: 11, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("내일 0시 5분 전 아니고 1시 회의", today)).toMatchObject({
+      date: single("2026-10-06"),
+      time: { kind: "exact", start: { hour: 13, minute: 0 } },
+      rest: "회의",
+    });
+    expect(parseKorean("10분 뒤 아니고 30분 뒤 회의", today, 10 * 60)).toMatchObject({
+      date: single(today),
+      time: { kind: "exact", start: { hour: 10, minute: 30 } },
+      rest: "회의",
+    });
+    expect(parseKorean("매주 월요일 3시가 아니라 4시 회의", today)).toMatchObject({
+      date: { kind: "recurring", rule: { freq: "weekly", weekdays: [1], start: today } },
+      time: { kind: "exact", start: { hour: 16, minute: 0 } },
+      rest: "회의",
+    });
+  });
+
+  test.each([
+    ["매주 월요일 수, 금 헬스", [1, 3, 5], "헬스"],
+    ["매주 월요일 수·금 헬스", [1, 3, 5], "헬스"],
+    ["매주 월요일, 화 수 헬스", [1, 2, 3], "헬스"],
+    ["매주 월요일 수요일 금 헬스", [1, 3, 5], "헬스"],
+    ["매주 월요일에 회의", [1], "회의"],
+    ["매주 월요일, 수요일에 운동", [1, 3], "운동"],
+    ["매주 월요일마다 회의", [1], "회의"],
+  ])("%s preserves all weekdays and strips particles", (text, weekdays, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({
+      date: { kind: "recurring", rule: { freq: "weekly", weekdays } },
+      rest,
+      flags: [],
+    });
+  });
+
+  test("non-leap Feb 29 range ends flag checkDate instead of overflowing to March 29 or 2028", () => {
+    for (const [text, ref] of [
+      ["2026년 2월 20일~29일 출장", today],
+      ["2026년 1월 28일~2월 29일 출장", today],
+      ["2월 20일~29일 출장", "2026-01-10"],
+      ["2/20~29 출장", "2026-01-10"],
+    ] as const) {
+      const parsed = parseKorean(text, ref);
+
+      expect(parsed.date, text).toBeUndefined();
+      expect(parsed.flags, text).toContain("checkDate");
+    }
+
+    expect(parseKorean("2028년 2월 20일~29일 출장", today).date).toEqual(span("2028-02-20", "2028-02-29"));
+  });
+
+  test("takeDateRange keeps today-anchored ends (내후년, 명후일, 지금부터) on today and supports lunar end years", () => {
+    expect(dateOf("2027년 1월 5일부터 내후년 1월 10일까지 휴가")).toEqual(span("2027-01-05", "2028-01-10"));
+    expect(parseKorean("2027년 1월 5일부터 명후일까지 휴가", today).date?.kind).not.toBe("range");
+    expect(dateOf("2026년 10월 10일부터 지금부터 2주 뒤까지 행사")).toEqual(span("2026-10-10", "2026-10-19"));
+    expect(parseKorean("음력 2026년 1월 5일부터 2026년 3월 7일까지 행사", "2026-01-01")).toMatchObject({
+      date: span("2026-02-21", "2026-04-23"),
+      rest: "행사",
+    });
+  });
+
+  test("recurrence with a past explicit until year does not emit until < start", () => {
+    const parsed = parseKorean("올해 1월 1일까지 매일 운동", today);
+
+    expect(parsed.date).toEqual({ kind: "recurring", rule: { freq: "daily", start: today } });
+    expect(parsed.flags).toContain("checkDate");
+  });
+});
