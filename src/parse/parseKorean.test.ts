@@ -607,7 +607,7 @@ describe("everyday inputs that must not get a wrong date", () => {
     expect(dateOf("월요일마다 분리수거")).toMatchObject({ kind: "recurring", rule: { freq: "weekly", weekdays: [1] } });
   });
 
-  test.each(["매달 말일 정산", "매주 주말 등산"])("%s: a repeat word with an unreadable rule gets no single date, only a flag", (text) => {
+  test.each(["매달 영업일 정산", "매주 중순 등산"])("%s: a repeat word with an unreadable rule gets no single date, only a flag", (text) => {
     const result = parseKorean(text, today);
 
     expect(result.date).toBeUndefined();
@@ -1358,5 +1358,62 @@ describe("PR #24 review (2026-12-16)", () => {
 
   test.each(["세일 후 정산", "네일 후 정산", "이달 후 정리"])("%s is a noun, not a count", (text) => {
     expect(parseKorean(text, today)).toEqual({ rest: text, flags: [] });
+  });
+});
+
+describe("repeats and dates from the 2026-12-22 check", () => {
+  const weekly = (weekdays: number[], extra = {}) => ({ kind: "recurring", rule: { freq: "weekly", weekdays, start: today, ...extra } });
+  const lastDay = { kind: "recurring", rule: { freq: "monthly", day: 31, start: today } };
+
+  test.each([
+    ["매달 말일 월세", lastDay, "월세"],
+    ["매월 마지막 날에 정산", lastDay, "정산"],
+    ["매주 평일 아침 7시 운동", weekly([1, 2, 3, 4, 5]), "운동"],
+    ["매주 주말 등산", weekly([6, 0]), "등산"],
+    ["주말마다 청소", weekly([6, 0]), "청소"],
+    ["매 주말 청소", weekly([6, 0]), "청소"],
+    ["평일마다 스트레칭", weekly([1, 2, 3, 4, 5]), "스트레칭"],
+    ["격주 주말 등산", weekly([6, 0], { interval: 2 }), "등산"],
+    ["월수금 저녁 8시 요가", weekly([1, 3, 5]), "요가"],
+    ["매주 월수금 아침 헬스", weekly([1, 3, 5]), "헬스"],
+    ["매주 화목 요가", weekly([2, 4]), "요가"],
+    ["화목토마다 수영", weekly([2, 4, 6]), "수영"],
+    ["월수금요일 요가", weekly([1, 3, 5]), "요가"],
+    ["수요일 빼고 매일 약 먹기", weekly([1, 2, 4, 5, 6, 0]), "약 먹기"],
+    ["매일 수요일 빼고 약 먹기", weekly([1, 2, 4, 5, 6, 0]), "약 먹기"],
+    ["주말 제외하고 매일 운동", weekly([1, 2, 3, 4, 5]), "운동"],
+    ["수요일, 일요일은 빼고 매일 운동", weekly([1, 2, 4, 5, 6]), "운동"],
+  ])("%s", (text, date, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ date, rest, flags: [] });
+  });
+
+  test.each([
+    ["다음주 수목 연차", { kind: "range", start: "2026-10-14", end: "2026-10-15" }, "연차", []],
+    ["다음주 금토일 여행", { kind: "range", start: "2026-10-16", end: "2026-10-18" }, "여행", []],
+    ["이번 주 목금 출장", { kind: "range", start: "2026-10-08", end: "2026-10-09" }, "출장", []],
+    ["새해 첫날 떡국", single("2027-01-01"), "떡국", []],
+    ["D-3 시험", single("2026-10-08"), "시험", ["checkDate"]],
+    ["시험 d-10", single("2026-10-15"), "시험", ["checkDate"]],
+    ["12월 25일 D-3 점검", single("2026-12-25"), "D-3 점검", []],
+  ])("%s", (text, date, rest, flags) => {
+    expect(parseKorean(text, today)).toEqual({ date, rest, flags });
+  });
+
+  // Days that are not in a row are no range: the week, to be checked.
+  test("다음주 화목 교육 keeps the week and asks for a check", () => {
+    expect(parseKorean("다음주 화목 교육", today)).toMatchObject({ date: { kind: "range", start: "2026-10-12" }, rest: "화목 교육", flags: ["checkDate"] });
+  });
+
+  // 금토일 without a week word is as likely one long weekend as a repeat.
+  test("금토일 여행 is not guessed, only flagged", () => {
+    expect(parseKorean("금토일 여행", today)).toEqual({ rest: "금토일 여행", flags: ["checkDate"] });
+  });
+
+  test.each(["화목 난로 청소", "수목원 산책", "토목 회의", "수금 정리", "비타민D-3 구매", "매일신문 구독", "새해 인사"])("%s stays a title", (text) => {
+    expect(parseKorean(text, today)).toEqual({ rest: text, flags: [] });
+  });
+
+  test("매월 말 정산 is not read as a Monday", () => {
+    expect(parseKorean("매월 말 정산", today).date).toBeUndefined();
   });
 });

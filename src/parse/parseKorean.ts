@@ -27,11 +27,12 @@ export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidn
 
 /** Date-like words still in the text after parsing: "그날", "마지막 영업일", "다섯째 주", "2월 30일". */
 // Also a second day word ("내일 회의 모레 발표") or week word left over, and parts of a month or year too vague to be
-// one day: "다음 달 초", "월초", "중순", "연말" ("연말정산" and "이번 달 초대장" are other words).
+// one day: "다음 달 초", "월초", "중순", "연말" ("연말정산" and "이번 달 초대장" are other words). "금토일" alone may be one
+// long weekend or a repeat.
 const UNREAD_DATE =
-  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))/;
+  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))|(?<![가-힣])(?=[월화수목금토일]{3})월?화?수?목?금?토?일?(?:요일)?(?![가-힣])/;
 
-/** A repeat word the recurrence rules could not read ("매달 말일", "매주 주말"): better no date than a one-off one. */
+/** A repeat word the recurrence rules could not read ("매달 영업일", "매주 중순"): better no date than a one-off one. */
 const UNREAD_REPEAT = /(?<![가-힣])매(?:주|달|월|년)(?![가-힣])|(?:일|주|달|월|년)\s*마다/;
 
 export type ParseResult = {
@@ -66,6 +67,23 @@ const WEEKDAY_NEXT = `(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}|\\s+${WEEKDAY_TOKEN})`;
 // After a full "월요일", a lone bare syllable ("일 정리", "목 스트레칭") is part of the title;
 // comma/dot lists ("월요일, 화 수"), another full weekday ("월요일 수요일 금"), or 2+ weekdays ("월요일 수, 금") are weekdays.
 const WEEKDAY_LIST = `(?:${FULL_WEEKDAY}(?:\\s*[,·]\\s*${WEEKDAY_TOKEN}${WEEKDAY_NEXT}*|\\s+${FULL_WEEKDAY}${WEEKDAY_NEXT}*|\\s+${WEEKDAY_TOKEN}${WEEKDAY_NEXT}+)?|${BARE_WEEKDAY}${WEEKDAY_NEXT}*)`;
+
+/** Weekdays run together in calendar order: 월수금, 화목, 수목요일. Out of order ("토목") or one alone is another word. */
+const WEEKDAY_RUN = "(?=[월화수목금토일]{2})월?화?수?목?금?토?일?(?:요일)?";
+
+const DAY_GROUP = `(?:${WEEKDAY_RUN}|평일|주중|주말)`;
+
+/** The weekdays named in "월요일, 수", "월수금", "평일", "주말". */
+function weekdaysIn(text: string): Weekday[] {
+  const days = /평일|주중/.test(text) ? "월화수목금" : /주말/.test(text) ? "토일" : text.replaceAll("요일", "");
+
+  return [...new Set([...days].flatMap((char) => WEEKDAY_BY_CHAR.get(char) ?? []))];
+}
+
+/** Whether a run's days follow each other: 수목, 금토일, not 월수금. */
+function consecutive(run: string): boolean {
+  return "월화수목금토일".includes(run.replace("요일", ""));
+}
 
 /** Mutable cursor over the text: each successful match is cut out of `rest`. */
 class Scanner {
@@ -394,6 +412,21 @@ function takeRecurrence(scanner: Scanner, today: IsoDate): ParsedDate | undefine
 function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   const start = today;
 
+  // 수요일 빼고 매일, 매일 주말 제외하고: weekly on the other days.
+  const except = `((?:[일월화수목금토](?:요일)?[\\s,·]*)+|평일|주중|주말)(?:은|는|을|를|만)?\\s*(?:빼고|제외하고|제외한|제외|말고)`;
+
+  const otherDays = (m: RegExpExecArray) => {
+    const excluded = weekdaysIn(m[1] ?? m[2] ?? "");
+
+    return weekdaysIn("월화수목금토일").filter((day) => !excluded.includes(day));
+  };
+
+  const dailyExcept = scanner.take(new RegExp(`(?<![가-힣])(?:${except}\\s*매일|매일\\s*${except})${WORD_END}`), (m) => otherDays(m).length > 0);
+
+  if (dailyExcept !== undefined) {
+    return { freq: "weekly", weekdays: otherDays(dailyExcept), start };
+  }
+
   if (scanner.take(/(?<![가-힣])매일(?:\s*매일|마다|같이)?(?=$|[\s\d,.!?~]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:에|에는|에도|엔|부터|까지)(?=$|[\s,.!?~]))/) !== undefined) {
     return { freq: "daily", start };
   }
@@ -424,6 +457,11 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
     const day = everyMonths[2] === undefined ? partsOf(today).day : Number(everyMonths[2]);
 
     return { freq: "monthly", day, interval: Number(everyMonths[1]), start };
+  }
+
+  // 31 falls back to each month's last day.
+  if (scanner.take(new RegExp(`매(?:월|달)\\s*(?:말일|마지막\\s*날)${WORD_END}`)) !== undefined) {
+    return { freq: "monthly", day: 31, start };
   }
 
   const lastWeekday = scanner.take(/매(?:월|달)\s*마지막\s*(?:주\s*)?([일월화수목금토])요일/);
@@ -461,8 +499,18 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
     return { freq: "weekly", weekdays: [everyWeekdayValue], start };
   }
 
+  // 주말마다, 매 주말, 화목마다; 월수금 alone is a repeat too, but "이번 주 월수금" is that week's.
+  const everyGroup = scanner.take(
+    new RegExp(`(?<![가-힣])(?:매\\s*(평일|주말)${WORD_END}|(${DAY_GROUP})\\s*마다|(?<!주\\s*)(?=[월화수목금토일]{3})(${WEEKDAY_RUN})${WORD_END})`),
+    (m) => m[3] === undefined || !consecutive(m[3]),
+  );
+
+  if (everyGroup !== undefined) {
+    return { freq: "weekly", weekdays: weekdaysIn(everyGroup[1] ?? everyGroup[2] ?? everyGroup[3] ?? ""), start };
+  }
+
   const weekly = scanner.take(
-    new RegExp(`((?<![가-힣])(?:매주|격주)|(?<!\\d)\\d{1,2}주\\s*마다)\\s*(${WEEKDAY_LIST})`),
+    new RegExp(`((?<![가-힣])(?:매주|격주)|(?<!\\d)\\d{1,2}주\\s*마다)\\s*(${WEEKDAY_LIST}|${DAY_GROUP}(?:\\s*마다|${WORD_END}))`),
     (m) => !/^0+주/.test(m[1] ?? ""),
   );
 
@@ -470,17 +518,7 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
     return undefined;
   }
 
-  const weekdays = [
-    ...new Set(
-      [...(weekly[2] ?? "").matchAll(new RegExp(WEEKDAY_TOKEN, "g"))].flatMap((token) => {
-        const weekday = WEEKDAY_BY_CHAR.get(token[0].charAt(0));
-
-        return weekday === undefined ? [] : [weekday];
-      }),
-    ),
-  ];
-
-  const rule: Recurrence = { freq: "weekly", weekdays, start };
+  const rule: Recurrence = { freq: "weekly", weekdays: weekdaysIn(weekly[2] ?? ""), start };
 
   const everyWeeks = /^(\d{1,2})주/.exec(weekly[1] ?? "");
 
@@ -706,11 +744,13 @@ const DATE_RULES: DateRule[] = [
   // An explicit date wins over a holiday name, which then stays in the title: "12월 25일 크리스마스 파티".
   takeMonthDay,
   takeHoliday,
+  takeDDay,
   takeSameTime,
   takeYearPart,
   takeMonthPart,
   takeRelativeWord,
   takeWeekPart,
+  takeWeekRun,
   takeWeekday,
   takeWholeWeek,
   takeDayOfMonth,
@@ -1061,7 +1101,7 @@ function latestPastHoliday(month: number, day: number, lunar: boolean, today: Is
 
 /** Solar holidays by month/day; lunar ones (marked) by lunar month/day. */
 const HOLIDAY_DATES: [string, [month: number, day: number, lunar: boolean]][] = [
-  ["크리스마스 이브", [12, 24, false]], ["크리스마스", [12, 25, false]], ["성탄절", [12, 25, false]], ["신정", [1, 1, false]],
+  ["크리스마스 이브", [12, 24, false]], ["크리스마스", [12, 25, false]], ["성탄절", [12, 25, false]], ["신정", [1, 1, false]], ["새해 첫날", [1, 1, false]],
   ["삼일절", [3, 1, false]], ["어린이날", [5, 5, false]], ["현충일", [6, 6, false]], ["제헌절", [7, 17, false]],
   ["광복절", [8, 15, false]], ["개천절", [10, 3, false]], ["한글날", [10, 9, false]],
   ["설날", [1, 1, true]], ["설", [1, 1, true]], ["구정", [1, 1, true]], ["추석", [8, 15, true]],
@@ -1119,6 +1159,22 @@ function takeHoliday(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
   }
 
   return undefined;
+}
+
+/**
+ * "시험 D-3": three days from today. To be checked: the count may be a label written on another day,
+ * and next to "10분 뒤" (from now) it is one.
+ */
+function takeDDay(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  const match = scanner.take(new RegExp(`(?<![A-Za-z\\d가-힣])[Dd]-(\\d{1,3})(?![\\d-])${WORD_END}(?!.*\\d\\s*(?:분|시간)\\s*(?:뒤|후))`));
+
+  if (match === undefined) {
+    return undefined;
+  }
+
+  flags.push("checkDate");
+
+  return { kind: "single", date: addDays(today, Number(match[1])) };
 }
 
 function holidayIn(year: number, month: number, day: number, lunar: boolean): IsoDate | undefined {
@@ -1422,6 +1478,30 @@ function takeWeekPart(scanner: Scanner, today: IsoDate): ParsedDate | undefined 
   const start = addDays(monday, from + (passed ? 7 : 0));
 
   return { kind: "range", start, end: addDays(start, to - from) };
+}
+
+/** 다음주 수목, 이번 주 금토일: those days of that week. "다음주 화목" is no range: the week, to be checked. */
+function takeWeekRun(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  const pattern = new RegExp(`(?<![가-힣])${WEEK_PREFIX}\\s*주\\s*(${WEEKDAY_RUN})${WORD_END}`);
+  const match = scanner.take(pattern, (m) => consecutive(m[2] ?? ""));
+
+  if (match === undefined) {
+    if (pattern.test(scanner.rest)) {
+      flags.push("checkDate");
+    }
+
+    return undefined;
+  }
+
+  const days = weekdaysIn(match[2] ?? "");
+  const monday = mondayOf(today, weekOffset(match[1]));
+  const start = addDays(monday, ((days[0] ?? 0) + 6) % 7);
+  const end = addDays(start, days.length - 1);
+
+  // As for one weekday: "이번주 월화" said on Friday is the coming one.
+  return weekOffset(match[1]) === 0 && dayNumber(end) < dayNumber(today)
+    ? { kind: "range", start: addDays(start, 7), end: addDays(end, 7) }
+    : { kind: "range", start, end };
 }
 
 /** 금요일, 다음주 화요일, 지난주 금요일, 차주 화요일, 목욜. */
