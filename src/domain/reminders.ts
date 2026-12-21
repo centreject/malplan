@@ -83,22 +83,19 @@ function ruleKey(rule: Recurrence): string {
  * Where the next check starts (exclusive), given the last check. The minute last checked is checked again: an item
  * added or a setting changed within that minute would otherwise miss a reminder due in it. Crossing midnight from
  * yesterday keeps negative offsets relative to `today` so 00:00 and late-evening reminders are never skipped.
- * On start or after a multi-day gap, only the current minute.
+ * On start or after a multi-day gap, from a day before today's 00:00 (the longest lead): a reminder missed while the
+ * app was off still fires if its item has not started, and the caller's sent list stops a repeat after a restart.
  */
-export function checkFrom(previous: { today: IsoDate; minutes: number } | undefined, today: IsoDate, minutes: number): number {
-  if (previous === undefined) {
-    return minutes - 1;
-  }
-
-  if (previous.today === today) {
+export function checkFrom(previous: { today: IsoDate; minutes: number } | undefined, today: IsoDate): number {
+  if (previous?.today === today) {
     return previous.minutes - 1;
   }
 
-  if (previous.today === addDays(today, -1)) {
+  if (previous?.today === addDays(today, -1)) {
     return previous.minutes - DAY - 1;
   }
 
-  return minutes - 1;
+  return -DAY - 1;
 }
 
 /**

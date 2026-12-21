@@ -116,22 +116,46 @@ test("after a gap such as sleep, only items not yet started fire, with the time 
 test("an item added in the minute its reminder is due still fires", () => {
   const meeting = item("meeting", { time: { kind: "exact", start: { hour: 14, minute: 10 } } });
   // The tick at 14:00 ran before the item existed; it is added at 14:00:20 and the check runs again.
-  const from = checkFrom({ today, minutes: at(14) }, today, at(14));
+  const from = checkFrom({ today, minutes: at(14) }, today);
 
   expect(dueReminders([meeting], today, from, at(14), 10).map((r) => r.key)).toEqual(["meeting@850-10@2026-10-08"]);
 });
 
-test("the check starts from the current minute on start or multi-day gaps, and preserves yesterday's offset across midnight", () => {
-  expect(checkFrom(undefined, today, at(9))).toBe(at(8, 59));
-  expect(checkFrom({ today: "2026-10-06", minutes: at(23, 59) }, today, at(0, 1))).toBe(at(0, 0));
-  expect(checkFrom({ today: "2026-10-07", minutes: at(23, 59) }, today, at(0, 1))).toBe(-2);
+test("the check preserves yesterday's offset across midnight", () => {
+  expect(checkFrom({ today: "2026-10-07", minutes: at(23, 59) }, today)).toBe(-2);
+});
+
+const exact = (hour: number, minute = 0): Item["time"] => ({ kind: "exact", start: { hour, minute } });
+
+test("on start or after a multi-day sleep, a reminder missed meanwhile still fires while the item has not started", () => {
+  const meeting = item("meeting", { time: exact(9) });
+  const started = item("started", { time: exact(8, 50) });
+  const later = item("later", { time: exact(11) });
+  const dayBefore = item("dayBefore", { time: exact(9, 30), remindMinutes: 1440 });
+  const tomorrow = item("tomorrow", { when: { kind: "single", date: "2026-10-09" }, time: exact(8), remindMinutes: 1440 });
+  const items = [meeting, started, later, dayBefore, tomorrow];
+
+  for (const previous of [undefined, { today: "2026-10-05", minutes: at(18) }]) {
+    expect(dueReminders(items, today, checkFrom(previous, today), at(8, 55), 10).map((r) => [r.title, r.body])).toEqual([
+      ["meeting", "9:00 (5분 후)"],
+      ["dayBefore", "9:30 (35분 후)"],
+      ["tomorrow", "8:00 (23시간 5분 후)"],
+    ]);
+  }
+});
+
+test("the widest lead before today's first minute is inside the start-up check", () => {
+  const midnight = item("midnight", { when: { kind: "single", date: "2026-10-09" }, time: { kind: "exact", start: { hour: 0, minute: 0 } }, remindMinutes: 1440 });
+  const first = item("first", { time: { kind: "exact", start: { hour: 0, minute: 0 } }, remindMinutes: 1440 });
+
+  expect(dueReminders([midnight, first], today, checkFrom(undefined, today), 0, 10).map((r) => r.title)).toEqual(["first", "midnight"]);
 });
 
 test("crossing midnight with a delayed tick still fires 00:00 and late-evening reminders for items not yet started", () => {
   const afterMidnight = item("ten", { time: { kind: "exact", start: { hour: 0, minute: 10 } } });
   const fivePast = item("five", { time: { kind: "exact", start: { hour: 0, minute: 5 } } });
   const alreadyStarted = item("midnight", { time: { kind: "exact", start: { hour: 0, minute: 0 } }, remindMinutes: 0 });
-  const from = checkFrom({ today: "2026-10-07", minutes: at(23, 50) }, today, at(0, 1));
+  const from = checkFrom({ today: "2026-10-07", minutes: at(23, 50) }, today);
 
   expect(dueReminders([afterMidnight, fivePast, alreadyStarted], today, from, at(0, 1), 10).map((r) => [r.title, r.body])).toEqual([
     ["five", "0:05 (4분 후)"],
@@ -162,7 +186,7 @@ test("diffFreshItems ignores initial load and unchanged reloaded clones, flaggin
     time: { kind: "exact", start: { hour: 14, minute: 0 } },
   });
 
-  // First load: no fresh catch-up, so a "하루 전" item whose reminder passed at 09:00 does not burst at 14:00.
+  // First load: nothing counts as newly added. Catching up on start is checkFrom's part.
   const initial = diffFreshItems(undefined, [tomorrow, recurring]);
 
   expect(initial.fresh).toBeUndefined();

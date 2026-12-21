@@ -83,9 +83,9 @@ export function useReminders(items: Item[], now: Now, settings: NotificationSett
       return;
     }
 
-    // After a same-day gap (sleep), dueReminders skips items that already started, so the gap never replays as a
+    // After a gap (the app was off, or the PC slept), dueReminders skips items that already started, so the gap never replays as a
     // burst of stale reminders.
-    const from = checkFrom(previous, now.today, now.minutes);
+    const from = checkFrom(previous, now.today);
     const sent = loadSent();
     const due = dueReminders(items, now.today, from, now.minutes, settings.lead, fresh).filter((r) => !sent.has(r.key));
 
