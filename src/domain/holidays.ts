@@ -175,6 +175,11 @@ export function koreanHolidays(year: number): Map<IsoDate, string> {
     [solar(12, 25), "성탄절", religious(solar(12, 25))],
   ];
 
+  // Public holidays since 2026 (공휴일에 관한 법률, in force from 2026-05-01 and 2026-05-11), substitutes included.
+  if (year >= 2026) {
+    list.push([solar(5, 1), "노동절", "weekend-or-overlap"], [solar(7, 17), "제헌절", "weekend-or-overlap"]);
+  }
+
   const holidays = new Map<IsoDate, string>();
 
   for (const [date, name] of list) {

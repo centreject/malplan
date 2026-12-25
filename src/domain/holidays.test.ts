@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addDays, makeDate, type IsoDate } from "./date";
+import { addDays, makeDate, weekdayOf, type IsoDate } from "./date";
 import { holidaysForYears, koreanHolidays, lunarOnYear, lunarToSolar, mergeHolidays, parseSpecialDays, solarToLunar } from "./holidays";
 
 function namesOn(year: number, dates: IsoDate[]): (string | undefined)[] {
@@ -79,10 +79,12 @@ describe("koreanHolidays — official published dates", () => {
       ["2026-02-18", "설날"],
       ["2026-03-01", "삼일절"],
       ["2026-03-02", "대체공휴일"],
+      ["2026-05-01", "노동절"],
       ["2026-05-05", "어린이날"],
       ["2026-05-24", "부처님오신날"],
       ["2026-05-25", "대체공휴일"],
       ["2026-06-06", "현충일"],
+      ["2026-07-17", "제헌절"],
       ["2026-08-15", "광복절"],
       ["2026-08-17", "대체공휴일"],
       ["2026-09-24", "추석"],
@@ -95,10 +97,47 @@ describe("koreanHolidays — official published dates", () => {
     ]);
   });
 
-  test("2027", () => {
-    expect(namesOn(2027, ["2027-02-06", "2027-02-07", "2027-02-08"])).toEqual(["설날", "설날", "설날"]);
-    expect(koreanHolidays(2027).get("2027-02-09")).toBe("대체공휴일");
-    expect(namesOn(2027, ["2027-09-14", "2027-09-15", "2027-09-16"])).toEqual(["추석", "추석", "추석"]);
+  // 우주항공청 2027년 월력요항 (2026-06-29) and 한국천문연구원's table of it.
+  test("2027: the complete published list", () => {
+    expect([...koreanHolidays(2027)].toSorted()).toEqual([
+      ["2027-01-01", "신정"],
+      ["2027-02-06", "설날"],
+      ["2027-02-07", "설날"],
+      ["2027-02-08", "설날"],
+      ["2027-02-09", "대체공휴일"],
+      ["2027-03-01", "삼일절"],
+      ["2027-05-01", "노동절"],
+      ["2027-05-03", "대체공휴일"],
+      ["2027-05-05", "어린이날"],
+      ["2027-05-13", "부처님오신날"],
+      ["2027-06-06", "현충일"],
+      ["2027-07-17", "제헌절"],
+      ["2027-07-19", "대체공휴일"],
+      ["2027-08-15", "광복절"],
+      ["2027-08-16", "대체공휴일"],
+      ["2027-09-14", "추석"],
+      ["2027-09-15", "추석"],
+      ["2027-09-16", "추석"],
+      ["2027-10-03", "개천절"],
+      ["2027-10-04", "대체공휴일"],
+      ["2027-10-09", "한글날"],
+      ["2027-10-11", "대체공휴일"],
+      ["2027-12-25", "성탄절"],
+      ["2027-12-27", "대체공휴일"],
+    ]);
+  });
+
+  test("2027: as many days off as published, 72 with Sundays and 119 with Saturdays too", () => {
+    const holidays = koreanHolidays(2027);
+    const days = Array.from({ length: 365 }, (_, index) => addDays("2027-01-01", index));
+    const off = (weekend: number[]) => days.filter((date) => holidays.has(date) || weekend.includes(weekdayOf(date))).length;
+
+    expect([off([0]), off([0, 6])]).toEqual([72, 119]);
+  });
+
+  test("노동절 and 제헌절 are holidays from 2026 on", () => {
+    expect(namesOn(2025, ["2025-05-01", "2025-07-17"])).toEqual([undefined, undefined]);
+    expect(namesOn(2028, ["2028-05-01", "2028-07-17"])).toEqual(["노동절", "제헌절"]);
   });
 
   test("weekend substitutes start on the dates the law took effect", () => {
