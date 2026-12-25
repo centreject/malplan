@@ -32,9 +32,9 @@ export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidn
 const UNREAD_DATE =
   /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))|(?<![가-힣])(?=[월화수목금토일]{3})월?화?수?목?금?토?일?(?:요일)?(?![가-힣])|(?<![가-힣])(?:올해|금년|내년|내후년|후년)\s*(?:안|초|말|중|상반기|하반기|봄|여름|가을|겨울)(?=$|[^가-힣]|[에까으])|(?<![가-힣])평일(?=$|[^가-힣]|에)|(?<!\d)\d{1,2}\s*월(?:부터|까지|에|중에)(?![가-힣])/;
 
-/** A repeat word the recurrence rules could not read ("매달 영업일", "일주일에 두 번"): better no date than a one-off one. */
+/** A repeat word the recurrence rules could not read ("매달 영업일", "일주일에 두 번", "주 3회"): better no date than a one-off one. */
 const UNREAD_REPEAT =
-  /(?<![가-힣])매(?:주|달|월|년)(?![가-힣])|(?:일|주|달|월|년)\s*마다|(?:하루|일주일|한\s*[주달]|(?:\d{1,2}|일)\s*(?:주|개월|달|년))\s*에\s*(?:두|세|네|다섯|여러|\d{1,2})\s*번|하루\s*(?:두|세|네|다섯|\d{1,2})\s*번|(?<![가-힣\d])(?:주|월|일)\s*\d{1,2}\s*회(?![가-힣])/;
+  /(?<![가-힣])매(?:주|달|월|년)(?![가-힣])|(?:일|주|달|월|년)\s*마다|(?:하루|일주일|한\s*[주달]|(?:\d{1,2}|일)\s*(?:주|개월|달|년))\s*에\s*(?:두|세|네|다섯|여러|\d{1,2})\s*번|하루\s*(?:두|세|네|다섯|\d{1,2})\s*번|(?<![가-힣\d]|[번음난째담]\s*)(?:(?:주|월|일)\s*\d{1,2}\s*회|주\s*\d\s*일)(?![가-힣])/;
 
 export type ParseResult = {
   date?: ParsedDate;
@@ -112,8 +112,11 @@ function spellWeekdaySpans(text: string): string {
 /** "낼" is 내일 before a time or at the start of the sentence; "과제 낼 준비" and "낼 돈" are to hand in, to pay. */
 const TOMORROW = /(?<![가-힣])낼(?=부터|까지|\s*(?:\d{1,2}\s*[시:]|오전|오후|아침|점심|저녁|밤|새벽|낮|정오|자정))|^\s*낼(?=\s+(?!돈|세금|것|거|사람|날|때|만|수|곳|준비|과제|숙제))/g;
 
-/** "10월 12일(월)", "10/12(월)": the weekday only repeats the date. */
-const WEEKDAY_NOTE = /(\d\s*일|\/\s*\d{1,2})\s*\([월화수목금토일](?:요일)?\)/g;
+/** "10월 12일(월)", "10/12(월)", "2026.10.12(월)": the weekday only repeats the date. */
+const WEEKDAY_NOTE = /(\d\s*일|\/\s*\d{1,2}|\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?)\s*\([월화수목금토일](?:요일)?\)/g;
+
+/** "10. 12.(월)" in notices: with its weekday, a month and a day rather than a number. */
+const DOTTED_DATE = /(?<![\d.]\s*)(\d{1,2})\.\s*(\d{1,2})\.?\s*\([월화수목금토일](?:요일)?\)/g;
 
 /** Mutable cursor over the text: each successful match is cut out of `rest`. */
 class Scanner {
@@ -382,7 +385,7 @@ function parseExplicitDate(text: string, today: IsoDate, nowMinutes: number | un
  * "사과가 아니라 배" stays as written.
  */
 function spoken(text: string, today: IsoDate, nowMinutes?: number): Spoken {
-  const plain = spellWeekdaySpans(text.replace(/어젯밤/g, "어제 밤").replace(/(?<![가-힣])간밤/g, "어제 밤").replace(TOMORROW, "내일").replace(WEEKDAY_NOTE, "$1"));
+  const plain = spellWeekdaySpans(text.replace(/어젯밤/g, "어제 밤").replace(/(?<![가-힣])간밤/g, "어제 밤").replace(TOMORROW, "내일").replace(WEEKDAY_NOTE, "$1").replace(DOTTED_DATE, "$1월 $2일"));
   const correction = /^(.*)\s*아니(?:라|고)\s+(.+)$/.exec(plain);
 
   if (correction === null) {
@@ -663,7 +666,7 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
   }
 
   const weekly = scanner.take(
-    new RegExp(`((?<![가-힣])(?:매주|격주)|(?<!\\d)\\d{1,2}주\\s*${EVERY})\\s*(${WEEKDAY_LIST}|${DAY_GROUP}(?:\\s*마다|${WORD_END}))`),
+    new RegExp(`((?<![가-힣])(?:매주|격주(?:로|마다)?)|(?<!\\d)\\d{1,2}주\\s*${EVERY})\\s*(${WEEKDAY_LIST}|${DAY_GROUP}(?:\\s*마다|${WORD_END}))`),
     (m) => !/^0+주/.test(m[1] ?? ""),
   );
 
@@ -678,7 +681,7 @@ function takeRule(scanner: Scanner, today: IsoDate): Recurrence | undefined {
 
   const everyWeeks = /^(\d{1,2})주/.exec(weekly[1] ?? "");
 
-  if (weekly[1] === "격주") {
+  if (weekly[1]?.startsWith("격주") === true) {
     rule.interval = 2;
   } else if (everyWeeks !== null) {
     rule.interval = Number(everyWeeks[1]);
@@ -1137,7 +1140,7 @@ function takeDayRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDa
   const full = scanner.take(/(?<!\d|월\s*)(\d{1,2})일\s*(?:부터|~|-)\s*(\d{1,2})일(?!\s*(?:간|동안))(?:\s*까지)?/, (m) => validMonthDay("1", m[1]) && validMonthDay("1", m[2]));
 
   const match = full ?? scanner.take(
-    new RegExp(`(?<![\\d./:~-]|월\\s*)(\\d{1,2})\\s*[~-]\\s*(\\d{1,2})일${WORD_END}(?!\\s*(?:${DURATION_NOUN}|걸|정도|만에))(?:\\s*까지)?`),
+    new RegExp(`(?<![\\d./:~-]|월\\s*)(\\d{1,2})\\s*[~-]\\s*(\\d{1,2})일${WORD_END}(?!\\s*(?:${DURATION_NOUN}|걸|정도|만에))(?:\\s*(?:까지|사이에?))?`),
     (m) => validMonthDay("1", m[1]) && validMonthDay("1", m[2]) && Number(m[1]) < Number(m[2]),
   );
 
@@ -1558,9 +1561,12 @@ function takeMonthWeekend(scanner: Scanner, today: IsoDate, flags: Flag[]): Pars
   let missing = false;
 
   scanner.take(
-    new RegExp(`(?:${MONTH_PREFIX}\\s*|(?<!\\d)(\\d{1,2})월\\s*|(?<![가-힣]))(?:(첫|마지막)\\s*(?:째|번\\s*째)?|(둘|두|셋|세|넷|네|다섯)\\s*(?:째|번\\s*째))\\s*(?:주\\s*)?주말${WORD_END}`),
-    ([, prefix, month, edge, nth]) => {
-      saturday = monthPart(today, prefix, month, { nth: edge ?? nth, weekday: "토" });
+    new RegExp(`(?:${MONTH_PREFIX}\\s*|${YEAR_PREFIX}?(?<!\\d)(\\d{1,2})월\\s*|(?<![가-힣]))(?:(첫|마지막)\\s*(?:째|번\\s*째)?|(둘|두|셋|세|넷|네|다섯)\\s*(?:째|번\\s*째))\\s*(?:주\\s*)?주말${WORD_END}`),
+    ([, prefix, yearNum, yearWord, month, edge, nth]) => {
+      const spec = { nth: edge ?? nth, weekday: "토" };
+      const year = explicitYear(yearNum, yearWord, today);
+
+      saturday = year === undefined || month === undefined ? monthPart(today, prefix, month, spec) : validMonthDay(month, "1") ? dayIn(year, Number(month), spec) : undefined;
       missing = saturday === undefined;
 
       return !missing;

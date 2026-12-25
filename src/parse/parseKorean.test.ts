@@ -1428,8 +1428,10 @@ describe("dates that used to be read wrong without a word (2026-12-25)", () => {
     ["이번 달 마지막 주말 여행", "2026-10-31", "2026-11-01", "여행"],
     ["다음 달 첫 주말에 이사", "2026-11-07", "2026-11-08", "이사"],
     ["셋째 주말 청소", "2026-10-17", "2026-10-18", "청소"],
+    ["내년 12월 둘째 주말 여행", "2027-12-11", "2027-12-12", "여행"],
     ["28~30일 출장", "2026-10-28", "2026-10-30", "출장"],
     ["10월 28~30일 출장", "2026-10-28", "2026-10-30", "출장"],
+    ["10~15일 사이 방문", "2026-10-10", "2026-10-15", "방문"],
     ["12월 30-1월 2일 휴가", "2026-12-30", "2027-01-02", "휴가"],
     ["수~금 교육", "2026-10-07", "2026-10-09", "교육"],
     ["다음주 월~수 출장", "2026-10-12", "2026-10-14", "출장"],
@@ -1453,6 +1455,8 @@ describe("dates that used to be read wrong without a word (2026-12-25)", () => {
 
   test.each([
     ["낼 3시 회의", "2026-10-06", "회의"],
+    ["10. 12.(월) 14:00 회의", "2026-10-12", "회의"],
+    ["2026.10.12(월) 회의", "2026-10-12", "회의"],
     ["낼 엄마랑 영화", "2026-10-06", "엄마랑 영화"],
     ["담달 3일 월세", "2026-11-03", "월세"],
     ["내일부터는 다이어트", "2026-10-06", "다이어트"],
@@ -1528,6 +1532,7 @@ describe("repeats: first and last day, intervals in words (2026-12-25)", () => {
     ["두 달마다 필터 교체", { freq: "monthly", day: 5, interval: 2 }, "필터 교체", []],
     ["이틀에 한 번씩 화분", { freq: "daily", interval: 2 }, "화분", []],
     ["격주로 대청소", { freq: "weekly", weekdays: [1], interval: 2 }, "대청소", []],
+    ["격주로 화요일 수업", { freq: "weekly", weekdays: [2], interval: 2 }, "수업", []],
     ["내일부터 3일 동안 매일 약 먹기", { freq: "daily", start: "2026-10-06", until: "2026-10-08" }, "약 먹기", []],
     ["한 달간 매일 만 보 걷기", { freq: "daily", until: "2026-11-04" }, "만 보 걷기", []],
     ["매주 월요일 2시간 동안 강의", { freq: "weekly", weekdays: [1] }, "2시간 동안 강의", []],
@@ -1560,7 +1565,7 @@ describe("repeats: first and last day, intervals in words (2026-12-25)", () => {
     });
   });
 
-  test.each(["일주일에 두 번 운동", "하루에 세 번 약", "하루 두 번 약", "주 3회 운동"])("%s: how often, not when: no date, only a flag", (text) => {
+  test.each(["일주일에 두 번 운동", "하루에 세 번 약", "하루 두 번 약", "주 3회 운동", "주 3일 근무"])("%s: how often, not when: no date, only a flag", (text) => {
     expect(parseKorean(text, today)).toEqual({ rest: text, flags: ["checkDate"] });
   });
 
@@ -1570,5 +1575,6 @@ describe("repeats: first and last day, intervals in words (2026-12-25)", () => {
 
   test("이번 주에 두 번 운동 is still this week", () => {
     expect(parseKorean("이번 주에 두 번 운동", today)).toMatchObject({ date: { kind: "range", start: "2026-10-05" }, rest: "두 번 운동" });
+    expect(parseKorean("다음 주 3회 운동", today)).toMatchObject({ date: { kind: "range", start: "2026-10-12" }, rest: "3회 운동" });
   });
 });
