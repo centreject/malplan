@@ -71,6 +71,11 @@ export function useBoard(seed: () => Board) {
   const [driveNote, setDriveNote] = useState<string>();
   /** Bumped by every edit: what the Drive push waits on. */
   const [editsToSend, setEditsToSend] = useState(0);
+  /**
+   * Whether the board has what Drive held when the app started, or there is no Drive to wait for. Before that a
+   * reminder could be about an item moved, finished or deleted on another PC.
+   */
+  const [caughtUp, setCaughtUp] = useState(GOOGLE_CLIENT === undefined || !isTauri());
 
   const show = useCallback((next: Board) => {
     current.current = next;
@@ -140,6 +145,8 @@ export function useBoard(seed: () => Board) {
       return reloading.current;
     }
 
+    let rounded = false;
+
     // Queued with the writes, so a write never runs while the store is reloading.
     const run = queue.current.then(async () => {
       // Switched to another folder since: its load reads it, and what waits in the outbox goes there, not here.
@@ -171,6 +178,8 @@ export function useBoard(seed: () => Board) {
             }
           }
         }
+
+        rounded = true;
       }
 
       await target.refresh();
@@ -197,6 +206,11 @@ export function useBoard(seed: () => Board) {
 
     reloading.current = settle.finally(() => {
       reloading.current = undefined;
+
+      // Failed counts too: offline, the board as it is here is all there is.
+      if (rounded) {
+        setCaughtUp(true);
+      }
     });
 
     return reloading.current;
@@ -348,13 +362,21 @@ export function useBoard(seed: () => Board) {
     void savedDriveLink(GOOGLE_CLIENT, deviceId()).then((saved) => {
       driveRef.current = saved;
       setDrive(saved);
-    }, (error: Error | string) => report(`drive token read failed: ${errorText(error)}`));
+
+      if (saved === undefined) {
+        setCaughtUp(true);
+      }
+    }, (error: Error | string) => {
+      report(`drive token read failed: ${errorText(error)}`);
+      setCaughtUp(true);
+    });
   }, []);
 
-  // Connected (now, or at start): bring the folder up to date with Drive at once.
+  // Connected (now, or at start): bring the folder up to date with Drive at once. A reload already under way may have
+  // begun before the connection was there.
   useEffect(() => {
     if (ready && drive !== undefined) {
-      void reload();
+      void Promise.resolve(reloading.current).then(() => reload());
     }
   }, [ready, drive, reload]);
 
@@ -379,6 +401,7 @@ export function useBoard(seed: () => Board) {
     driveAuthExpired.current = false;
     setDrive(undefined);
     setDriveNote(undefined);
+    setCaughtUp(true);
     // Let any in-flight round finish before revoking the token and clearing SYNCED_KEY.
     const done = queue.current.then(() => disconnectDrive());
 
@@ -423,7 +446,7 @@ export function useBoard(seed: () => Board) {
 
   const driveState = { available: GOOGLE_CLIENT !== undefined && isTauri(), connected: drive !== undefined, note: driveNote, connect, disconnect };
 
-  return { board, ready, errors: shownErrors, warning, unsaved, update, dir, switchFolder, reload, drive: driveState };
+  return { board, ready, caughtUp, errors: shownErrors, warning, unsaved, update, dir, switchFolder, reload, drive: driveState };
 }
 
 /** Folder holds sync data already? Used to ask merge vs replace. */

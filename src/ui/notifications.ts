@@ -59,7 +59,7 @@ function saveSent(sent: Set<string>, today: string): void {
   saveStored(SENT_KEY, [...sent].filter((key) => (key.split("@").at(-1) ?? "") >= today));
 }
 
-/** Fires reminders as the clock passes them. Checks once per minute via `now`. */
+/** Fires reminders as the clock passes them. Checks once per minute via `now`, from when the board is `ready` on. */
 export function useReminders(items: Item[], now: Now, settings: NotificationSettings, ready = true): void {
   const last = useRef<Now | undefined>(undefined);
   const seenItems = useRef<SeenItems | undefined>(undefined);

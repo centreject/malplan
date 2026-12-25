@@ -247,3 +247,25 @@ test("morning overdue summary excludes tasks with remindMinutes set to NO_REMIND
     { key: `overdue@${today}`, title: "밀린 할 일 1건", body: "밀린 보고서" },
   ]);
 });
+
+test("a slot that has begun still reminds while it lasts, when the app was off at its start", () => {
+  const medicine = item("약", { kind: "task", time: { kind: "slot", slot: "morning" } });
+  const lunch = item("점심 약속", { time: { kind: "slot", slot: "lunch" }, place: "식당" });
+  const early = item("미리", { time: { kind: "slot", slot: "morning" }, remindMinutes: 30 });
+  const start = checkFrom(undefined, today);
+
+  expect(dueReminders([medicine, lunch, early], today, start, at(9), 10)).toEqual([
+    { key: "약@480@2026-10-08", title: "약", body: "" },
+    { key: "미리@480-30@2026-10-08", title: "미리", body: "8:00 (지금)" },
+  ]);
+  expect(dueReminders([medicine], today, start, at(12), 10)).toEqual([]);
+  // Lunch is over well before the evening slot starts.
+  expect(dueReminders([lunch], today, start, at(13, 59), 10).map((r) => r.body)).toEqual(["식당"]);
+  expect(dueReminders([lunch], today, start, at(14), 10)).toEqual([]);
+});
+
+test("a slot item typed after its slot began is not reminded of at once", () => {
+  const medicine = item("약", { kind: "task", time: { kind: "slot", slot: "morning" } });
+
+  expect(dueReminders([medicine], today, at(8, 59), at(9), 10, new Set(["약"]))).toEqual([]);
+});

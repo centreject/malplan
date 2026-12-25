@@ -2,6 +2,7 @@ import { addDays, type IsoDate } from "./date";
 import type { Item } from "./item";
 import type { Recurrence } from "./recurrence";
 import { SLOT_START, formatClock, minutesOf, occurrencesOn, overdueTasks } from "./schedule";
+import type { Slot } from "../parse/parseKorean";
 
 export type Reminder = { key: string; title: string; body: string };
 
@@ -15,6 +16,9 @@ const UNDECIDED_SUMMARY_AT = 8 * 60;
 
 /** The summary is a morning nudge: an undecided item added in the afternoon does not set it off. */
 const UNDECIDED_SUMMARY_UNTIL = 12 * 60;
+
+/** Until when a slot's reminder still makes sense if the app was off as the slot began. */
+const SLOT_OVER: Record<Slot, number> = { morning: 12 * 60, lunch: 14 * 60, dinner: 21 * 60, night: DAY };
 
 export type SeenItems = ReadonlyMap<string, string>;
 
@@ -104,8 +108,8 @@ export function checkFrom(previous: { today: IsoDate; minutes: number } | undefi
  * slots fire when the slot starts (or their own lead before it); undecided items get one morning summary. The key identifies the
  * occurrence and its time, so the caller can avoid firing twice yet a moved item reminds again. Unfinished tasks from
  * earlier days get one morning summary too.
- * After a gap (the PC slept), items that have already started are skipped and the label says the time
- * actually left.
+ * After a gap (the app was off, the PC slept), exact times that have passed are skipped and the label says the time
+ * actually left; a slot still counts while it lasts.
  */
 export function dueReminders(
   items: Item[],
@@ -149,7 +153,10 @@ export function dueReminders(
         const start = offset * DAY + minutesOf(SLOT_START[time.slot]);
         const leadKey = lead === 0 ? "" : `-${lead}`;
 
-        if (lead !== NO_REMINDER && inWindow(start - lead, item.id) && start >= toMinutes) {
+        // Begun already: only for a reminder missed meanwhile, not for an item typed into a slot that is running.
+        const due = start >= toMinutes ? inWindow(start - lead, item.id) : start - lead > fromMinutes && toMinutes < SLOT_OVER[time.slot];
+
+        if (lead !== NO_REMINDER && due) {
           // At the slot: the place, as before. Ahead of it, when, as for a set time: "하루 전" must say it is tomorrow.
           const body = lead === 0 ? item.place ?? "" : `${formatClock(SLOT_START[time.slot])}${item.place === undefined ? "" : ` · ${item.place}`} (${leadLabel(start - toMinutes)})`;
 

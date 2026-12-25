@@ -45,7 +45,8 @@ export function NotificationSettings({ settings, onChange }: NotificationSetting
         </select>
       </label>
       <p className="window-note">
-        시각이 정해진 일정은 시작 전에, 시간대 일정은 그 시간대가 시작할 때, 시간 미정 일정은 아침 8시에 한 번(그때 꺼져 있었으면 정오 전에 켰을 때) 알립니다.
+        시각이 정해진 일정은 시작 전에, 시간대 일정은 그 시간대가 시작할 때, 시간 미정 일정은 아침 8시에 한 번 알립니다.
+        그때 앱이 꺼져 있었으면 켰을 때 알립니다(시작 시각이 지난 일정은 알리지 않고, 시간대 일정은 그 시간대 안, 미정은 정오 전까지).
         일정마다 확인 화면에서 따로 정할 수도 있습니다.
       </p>
       {settings.enabled && (
