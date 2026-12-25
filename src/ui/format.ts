@@ -4,7 +4,7 @@ import type { ItemTime } from "../domain/item";
 import { formatClock } from "../domain/schedule";
 import type { ParseResult } from "../parse/parseKorean";
 
-export { SLOT_NAMES, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
+export { GUESS_TEXT, SLOT_NAMES, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 
 /** Start clock for exact times only; untimed and slot items show nothing in tight cells. */
 export function startLabel(time: ItemTime): string {

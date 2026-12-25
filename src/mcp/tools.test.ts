@@ -206,3 +206,15 @@ describe("edit_schedule, review fixes (2026-11-19)", () => {
     expect(saved.next.items[0]?.when).toEqual({ kind: "range", start: "2026-10-25", end: "2026-10-27" });
   });
 });
+
+describe("guesses are passed on (2026-12-25)", () => {
+  test("preview and add say what the parser guessed, so the assistant can ask", async () => {
+    const { store, board } = await seeded();
+
+    expect(previewSchedule(board, "2월 30일 모임", today)).toBe("저장하면: 2월 30일 모임 · 10/5(월) · 미정 · 회사 · 일정 · 추정: 날짜 확인");
+    expect(previewSchedule(board, "3시 회의", today)).toMatch(/ · 추정: 오후로 해석함$/);
+    expect(previewSchedule(board, "1월 3일 신년회", today)).toMatch(/ · 추정: 내년으로 해석함$/);
+    expect(previewSchedule(board, "내일 오후 3시 회의", today)).not.toContain("추정");
+    expect((await addSchedule(store, board, "2월 30일 모임", today, () => "f1")).text).toBe("저장했습니다: 2월 30일 모임 · 10/5(월) · 미정 · 회사 · 일정 · 추정: 날짜 확인 id=f1");
+  });
+});

@@ -168,7 +168,7 @@ const TOOLS = [
   },
   {
     name: "preview_schedule",
-    description: "문장을 저장하면 어떻게 들어갈지 보여 준다 (저장 안 함). add_schedule 전에 먼저 호출해 사용자에게 확인받을 것.",
+    description: "문장을 저장하면 어떻게 들어갈지 보여 준다 (저장 안 함). add_schedule 전에 먼저 호출해 사용자에게 확인받을 것. 결과에 \"추정\"이 있으면 그 부분이 맞는지 꼭 물어볼 것.",
     inputSchema: { type: "object", properties: { sentence: SENTENCE }, required: ["sentence"] },
   },
   {

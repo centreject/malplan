@@ -3,7 +3,7 @@ import { partsOf, type IsoDate, type Weekday } from "./date";
 import type { ItemTime } from "./item";
 import type { Recurrence } from "./recurrence";
 import { endsNextDay, formatClock } from "./schedule";
-import type { Slot } from "../parse/parseKorean";
+import type { Flag, Slot } from "../parse/parseKorean";
 
 export const WEEKDAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
@@ -12,6 +12,14 @@ export const SLOT_NAMES: Record<Slot, string> = {
   lunch: "점심",
   dinner: "저녁",
   night: "밤",
+};
+
+/** What the parser guessed: the confirm screen's 추정 badges, and what the MCP tools pass on. */
+export const GUESS_TEXT: Record<Flag, string> = {
+  checkDate: "날짜 확인",
+  nextDayMidnight: "다음 날로 해석함",
+  rolledToNextYear: "내년으로 해석함",
+  assumedPm: "오후로 해석함",
 };
 
 /** "9:00", "22:00–다음 날 1:00", "저녁", "미정". */

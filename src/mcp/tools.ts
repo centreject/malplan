@@ -2,7 +2,7 @@
 // Dates are always read by the app's own parser from a Korean sentence: the calling model never computes them.
 import { cardErrors, cardFromItem, cardFromParse, commitCards, itemFromCard, type Card } from "../domain/card";
 import { addDays, weekdayOf, type IsoDate } from "../domain/date";
-import { WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
+import { GUESS_TEXT, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { Category, Item } from "../domain/item";
 import { REPEAT_DATE_REFUSAL, applyEditCommand } from "../domain/editCommand";
 import { doneKey, keepDone, occurrencesOn, occursOn } from "../domain/schedule";
@@ -87,6 +87,13 @@ function cardOf(board: Board, sentence: string, today: IsoDate, nowMinutes?: num
   return { card, problems: Object.values(cardErrors(card)) };
 }
 
+/** " · 추정: 날짜 확인" where the parser guessed, so the assistant can ask the user: there is no badge to see here. */
+function guesses(card: Card): string {
+  const texts = Object.entries(GUESS_TEXT).flatMap(([flag, text]) => (card.flags.some((f) => f === flag) ? [text] : []));
+
+  return texts.length === 0 ? "" : ` · 추정: ${texts.join(", ")}`;
+}
+
 /** What add_schedule would save, without saving. */
 export function previewSchedule(board: Board, sentence: string, today: IsoDate, nowMinutes?: number): string {
   const { card, problems } = cardOf(board, sentence, today, nowMinutes);
@@ -98,7 +105,7 @@ export function previewSchedule(board: Board, sentence: string, today: IsoDate, 
   const { items, categories } = commitCards([{ id: "preview", card }], [], board.categories, () => "preview");
   const item = items[0];
 
-  return item === undefined ? "읽을 수 없는 문장입니다." : `저장하면: ${describe(item, categories)}`;
+  return item === undefined ? "읽을 수 없는 문장입니다." : `저장하면: ${describe(item, categories)}${guesses(card)}`;
 }
 
 export type Saved = { text: string; next: Board };
@@ -125,7 +132,7 @@ export async function addSchedule(
 
   await store.setMany(boardWrites(board, next));
 
-  return { text: item === undefined ? "저장했습니다." : `저장했습니다: ${describe(item, next.categories)} id=${id}`, next };
+  return { text: item === undefined ? "저장했습니다." : `저장했습니다: ${describe(item, next.categories)}${guesses(card)} id=${id}`, next };
 }
 
 /** Marks a task done; a repeating task needs the occurrence date. */

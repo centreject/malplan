@@ -9,7 +9,7 @@ import { NO_REMINDER } from "../domain/reminders";
 import type { SeriesScope } from "../domain/series";
 import type { Slot } from "../parse/parseKorean";
 import { applyExtraction, type EditedField, type Extraction } from "../llm/extract";
-import { REMINDER_LEADS, SLOT_NAMES, WEEKDAY_NAMES, leadText, shortDate } from "./format";
+import { GUESS_TEXT, REMINDER_LEADS, SLOT_NAMES, WEEKDAY_NAMES, leadText, shortDate } from "./format";
 
 type ConfirmDialogProps = {
   /** Cards to start from: parsed input (new) or one existing item (edit). */
@@ -279,7 +279,7 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
         label="종류"
         groupId={id("kind")}
         badge={
-          !dated && card.flags.includes("checkDate") ? <Guess text="날짜 확인" /> : card.flags.includes("kindGuessed") ? <Guess text="AI가 고른 종류" /> : undefined
+          !dated && card.flags.includes("checkDate") ? <Guess text={GUESS_TEXT.checkDate} /> : card.flags.includes("kindGuessed") ? <Guess text="AI가 고른 종류" /> : undefined
         }
       >
         <Segmented name={id("kind-radio")} labelledBy={id("kind")} value={card.kind} options={KINDS} onChange={(kind) => set({ kind })} />
@@ -353,7 +353,7 @@ function CardEditor({ card, errors, categories, occurrence, lockStart, heading, 
           <Field
             label="시간"
             groupId={id("time")}
-            badge={card.flags.includes("assumedPm") ? <Guess text="오후로 해석함" /> : undefined}
+            badge={card.flags.includes("assumedPm") ? <Guess text={GUESS_TEXT.assumedPm} /> : undefined}
           >
             <Segmented name={id("time-radio")} labelledBy={id("time")} value={card.timeMode} options={TIME_MODES} onChange={(timeMode) => set({ timeMode })} />
             {card.timeMode === "exact" && (
@@ -718,20 +718,14 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
   );
 }
 
-/** "추정" badge for parser guesses, with what was guessed. */
 /** Date words the rules could not read come first: the date shown may be wrong or missing. */
 function dateBadge(card: Card): ReactNode {
-  if (card.flags.includes("checkDate")) {
-    return <Guess text="날짜 확인" />;
-  }
+  const flag = (["checkDate", "nextDayMidnight", "rolledToNextYear"] as const).find((guess) => card.flags.includes(guess));
 
-  if (card.flags.includes("nextDayMidnight")) {
-    return <Guess text="다음 날로 해석함" />;
-  }
-
-  return card.flags.includes("rolledToNextYear") ? <Guess text="내년으로 해석함" /> : undefined;
+  return flag === undefined ? undefined : <Guess text={GUESS_TEXT[flag]} />;
 }
 
+/** "추정" badge for parser guesses, with what was guessed. */
 function Guess({ text }: { text: string }) {
   return (
     <span className="cf-guess">
