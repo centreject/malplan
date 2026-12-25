@@ -1,8 +1,9 @@
 // "말로 고치기": a short Korean request ("3시로 바꿔", "하루 미뤄", "장소는 강남역으로") applied to an item's card.
 // Dates and times are computed here, as everywhere; the result goes to the edit screen before anything is saved.
+import { normalizeNumbers } from "../parse/koreanNumbers";
 import { parseKorean } from "../parse/parseKorean";
 import { clockText, type Card, type CardKind } from "./card";
-import { addDays, dayNumber, partsOf, type IsoDate } from "./date";
+import { addDays, addMonths, dayNumber, partsOf, type IsoDate } from "./date";
 import { SLOT_NAMES, shortDate } from "./format";
 import type { Category } from "./item";
 
@@ -13,23 +14,34 @@ export const REPEAT_DATE_REFUSAL = "반복 일정의 날짜는 수정에서 바�
 
 const KIND_NAMES: Record<CardKind, string> = { event: "일정", task: "할 일", undated: "날짜 없는 할 일" };
 
-/** "하루 미뤄", "다음 주로 미뤄", "이틀 당겨": a shift from the item's own date. */
-const SHIFT = /(하루|이틀|사흘|나흘|일주일|한\s*주|다음\s*주|\d{1,3}\s*(?:일|주))\s*(?:로|만큼|정도)?\s*(뒤로|미뤄|미루|늦춰|늦추|연기|당겨|앞당겨|앞으로)/;
+const COUNT = "(?:\\d{1,3}|다섯|여섯|일곱|여덟|아홉|열|한|두|세|네|[이삼사오]?십오?)";
 
-const SHIFT_DAYS = new Map([["하루", 1], ["이틀", 2], ["사흘", 3], ["나흘", 4], ["일주일", 7], ["한주", 7], ["다음주", 7]]);
+/** "하루", "두 주", "한 달", "1시간 30분", "반시간". */
+const AMOUNT = `(?:하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름|일주일|반\\s*시간|${COUNT}\\s*시간(?:\\s*(?:반|\\d{1,2}\\s*분))?|${COUNT}\\s*(?:일|주|개월|달|분))`;
+
+/**
+ * "하루 미뤄", "다음 주로 미뤄", "이틀 당겨", "1시간 뒤로": a shift from the item's own date and time. Only 다음 주/달 take
+ * 로: "25일로 미뤄" names the day.
+ */
+const SHIFT = new RegExp(`(?<![가-힣\\d])(?:(다음\\s*[주달])\\s*로?|(${AMOUNT}))\\s*(?:만큼|정도|만|더)?\\s*(뒤로|미뤄|미루|늦춰|늦추|늦게|연기|당겨|당기|앞당겨|앞당기|앞으로|일찍)`, "g");
+
+const CLOCK = "(?:(?:오전|오후|새벽|아침|점심|저녁|밤)\\s*)?\\d{1,2}(?:\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?|:\\d{2})";
+
+/** "끝나는 시간 5시로", or "5시까지로" with no start named before it. */
+const END = new RegExp(`(?:끝나는|끝|종료|마치는)\\s*(?:시간|시각)?\\s*(?:은|는|을|를)?\\s*(${CLOCK})(?:으로|로)?|(?<!(?:부터|~|-)\\s*)(?<![\\d:])(${CLOCK})\\s*까지(?:로)?`);
 
 const PLACE = /장소(?:는|를|을)?\s*(.+?)\s*(?:으로|로)(?=\s|,|$)/;
 
 const TITLE = /제목(?:은|을|를)?\s*(.+?)\s*(?:으로|로)(?=\s|,|$)/;
 
-const NOTE = /메모(?:에|를)?\s*(.+?)\s*(?:추가|적어|넣어|남겨)/;
+const NOTE = /(?:비고|메모)(?:에|를)?\s*(.+?)\s*(?:추가|적어|넣어|남겨)/;
 
 /** "장소 지워", "메모는 없애줘": the field emptied. The local model answers these by leaving the field out, which reads as unchanged. */
-const CLEAR = /(장소|메모)(?:는|를|을)?\s*(?:지워|지우|없애|빼|비워|삭제)/;
+const CLEAR = /(장소|비고|메모)(?:는|를|을)?\s*(?:지워|지우|없애|빼|비워|삭제)/;
 
 const KIND = /(할\s*일|일정)\s*(?:으로|로)(?=\s|,|$)/;
 
-const TIME_NAMES ={ undecided: "미정", anytime: "아무때나", slot: "시간대", exact: "" } as const;
+const TIME_NAMES = { undecided: "미정", anytime: "아무때나", slot: "시간대", exact: "" } as const;
 
 /**
  * `occurrence` is the clicked date of a repeating item. A date change there moves only that occurrence: the card
@@ -47,19 +59,40 @@ export function applyEditCommand(
   const from = card.repeat && occurrence !== undefined ? occurrence : card.date;
   let date = from;
   let rest = text;
+  /** The request shifts the date, so a day word left in it does not name another one. */
+  let shifted = false;
 
-  const shift = SHIFT.exec(rest);
+  for (const [phrase, named, amount = named ?? "", verb = ""] of text.matchAll(SHIFT)) {
+    const { days, months, minutes } = shiftOf(amount);
+    const sign = /당|앞|일찍/.test(verb) ? -1 : 1;
 
-  if (shift !== null) {
-    const days = shiftDays(shift[1] ?? "") * (/당겨|앞당겨|앞으로/.test(shift[2] ?? "") ? -1 : 1);
+    if (minutes === 0) {
+      date = addDays(addMonths(date, sign * months), sign * days);
+      shifted = true;
+    } else if (card.timeMode === "exact" && next.start !== "") {
+      const moved = minutesOf(next.start) + sign * minutes;
 
-    date = addDays(from, days);
-    next.endDate = card.endDate === "" ? "" : addDays(card.endDate, days);
-    rest = rest.replace(shift[0], " ");
+      next.start = clockAt(moved);
+      next.end = keptEnd(card, next.start);
+      date = addDays(date, Math.floor(moved / DAY_MINUTES));
+    } else {
+      // "저녁" and 미정 have no minutes to move: the phrase stays unread.
+      continue;
+    }
+
+    rest = rest.replace(phrase, " ");
+  }
+
+  const endMatch = card.timeMode === "exact" ? END.exec(rest) : null;
+  // "5시까지로" on an item with no end is when it is due, its one time.
+  const endText = endMatch?.[1] ?? (card.end === "" ? undefined : endMatch?.[2]);
+
+  if (endMatch !== null && endText !== undefined) {
+    rest = rest.replace(endMatch[0], " ");
   }
 
   // First, and for each field it names: "장소 지우고 메모 지워"; "장소 지우고 …로" must not read "지우고 …" as a place.
-  for (const _ of ["장소", "메모"]) {
+  for (const _ of ["장소", "비고"]) {
     rest = takeField(rest, CLEAR, (field) => {
       if (field === "장소") {
         next.place = "";
@@ -99,12 +132,12 @@ export function applyEditCommand(
   if (midnight) {
     // "자정으로" names no day: midnight ends the item's own day (or the shifted day for "하루 미뤄 자정으로"), not today.
     date = addDays(date, 1);
-    next.endDate = card.endDate === "" ? "" : addDays(next.endDate, 1);
-  } else if (shift === null && parsed.date?.kind === "single") {
+  } else if (!shifted && parsed.date?.kind === "single") {
     date = parsed.date.date;
-    // A range moves whole: "11월 25일로" on 11/20–11/22 is 11/25–11/27, not an end before its start.
-    next.endDate = card.endDate === "" ? "" : addDays(card.endDate, dayNumber(date) - dayNumber(from));
   }
+
+  // A range moves whole: "11월 25일로" on 11/20–11/22 is 11/25–11/27, not an end before its start.
+  next.endDate = card.endDate === "" ? "" : addDays(card.endDate, dayNumber(date) - dayNumber(from));
 
   if (parsed.time?.kind === "exact") {
     next.timeMode = "exact";
@@ -115,8 +148,12 @@ export function applyEditCommand(
     next.slot = parsed.time.slot;
   }
 
+  if (endText !== undefined && next.timeMode === "exact") {
+    next.end = endAfter(next.start, endText, today) ?? next.end;
+  }
+
   // An undated task's form holds today only as a placeholder: "오늘로", "오늘 3시", or a time alone ("3시로") gives it that date.
-  const datedNow = card.kind === "undated" && (shift !== null || parsed.date?.kind === "single" || parsed.time !== undefined);
+  const datedNow = card.kind === "undated" && (shifted || parsed.date?.kind === "single" || parsed.time !== undefined);
 
   if (date === from && !datedNow) {
     return editResult(card, next, categories);
@@ -158,15 +195,18 @@ function takeField(text: string, pattern: RegExp, apply: (value: string) => void
   return text.replace(match[0], " ");
 }
 
-function shiftDays(amount: string): number {
-  const compact = amount.replace(/\s/g, "");
-  const counted = /^(\d+)(일|주)$/.exec(compact);
+type Shift = { days: number; months: number; minutes: number };
 
-  if (counted !== null) {
-    return Number(counted[1]) * (counted[2] === "주" ? 7 : 1);
-  }
+/** "이틀", "한 달", "1시간 반", "다음 주" as amounts. The parser's number words are read before 뒤: "이틀 뒤" is "2일 뒤". */
+function shiftOf(amount: string): Shift {
+  const text = normalizeNumbers(`${amount.replace("다음", "한").replace(/반\s*시간/, "30분")} 뒤`);
+  const count = (unit: string) => Number(new RegExp(`(\\d+)\\s*(?:${unit})`).exec(text)?.[1] ?? 0);
 
-  return SHIFT_DAYS.get(compact) ?? 0;
+  return {
+    days: count("일") + count("주") * 7,
+    months: count("개월|달"),
+    minutes: count("시간") * 60 + count("분") + (/시간\s*반/.test(text) ? 30 : 0),
+  };
 }
 
 function minutesOf(clock: string): number {
@@ -186,10 +226,25 @@ function keptEnd(card: Card, start: string): string {
     return "";
   }
 
-  const length = (minutesOf(card.end) - minutesOf(card.start) + DAY_MINUTES) % DAY_MINUTES;
-  const end = (minutesOf(start) + length) % DAY_MINUTES;
+  return clockAt(minutesOf(start) + minutesOf(card.end) - minutesOf(card.start));
+}
 
-  return clockText({ hour: Math.floor(end / 60), minute: end % 60 });
+/** The clock `minutes` after midnight, on whichever day that is. */
+function clockAt(minutes: number): string {
+  const inDay = ((minutes % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+
+  return clockText({ hour: Math.floor(inDay / 60), minute: inDay % 60 });
+}
+
+/** "5시" as the end of an item from `start`, as the parser reads "14시~5시"; undefined when it is no time. */
+function endAfter(start: string, text: string, today: IsoDate): string | undefined {
+  const minutes = minutesOf(start);
+  const hour = Math.floor(minutes / 60);
+  // The parser takes a bare "4시" for the afternoon: a morning start says so.
+  const from = text.includes(":") ? start : `${hour < 12 ? "오전 " : ""}${hour}시 ${minutes % 60}분`;
+  const { time } = parseKorean(`${from}~${text}`, today);
+
+  return time?.kind === "exact" && time.end !== undefined ? clockText(time.end) : undefined;
 }
 
 function formatEditDate(date: IsoDate, withYear: boolean): string {
@@ -234,7 +289,7 @@ function describeChanges(before: Card, after: Card, categories: Category[], chan
     ["제목", before.title, after.title],
     ["장소", before.place, after.place],
     ["분류", nameOf(before.categoryId), nameOf(after.categoryId)],
-    ["메모", before.note, after.note],
+    ["비고", before.note, after.note],
   ];
 
   for (const [label, from, to] of pairs) {

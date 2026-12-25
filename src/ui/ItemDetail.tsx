@@ -54,7 +54,7 @@ export function ItemDetail({ item, date, categories, onEdit, onClose, onCommand,
   }
 
   if (item.note !== undefined && item.note !== "") {
-    rows.push(["메모", item.note]);
+    rows.push(["비고", item.note]);
   }
 
   if (item.remindMinutes !== undefined) {

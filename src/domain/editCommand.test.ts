@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { cardFromItem, itemFromCard } from "./card";
-import type { Category, Item } from "./item";
+import type { Category, Item, ItemTime } from "./item";
 import { REPEAT_DATE_REFUSAL, applyEditCommand, editResult } from "./editCommand";
 import { editOccurrence } from "./series";
 
@@ -221,7 +221,7 @@ test("장소 지워 / 메모는 없애줘 empty the field", () => {
   const note = applyEditCommand(cardFromItem(withNote, today), "메모는 없애줘", today, categories);
 
   expect(place !== undefined && place !== REPEAT_DATE_REFUSAL && place.changes).toEqual(["장소: 3층 회의실 → 없음"]);
-  expect(note !== undefined && note !== REPEAT_DATE_REFUSAL && note.changes).toEqual(["메모: 자료 준비 → 없음"]);
+  expect(note !== undefined && note !== REPEAT_DATE_REFUSAL && note.changes).toEqual(["비고: 자료 준비 → 없음"]);
 });
 
 test("both fields cleared in one request, and a clear is never read as a place", () => {
@@ -229,7 +229,7 @@ test("both fields cleared in one request, and a clear is never read as a place",
   const both = applyEditCommand(cardFromItem(withNote, today), "장소 지우고 메모 지워", today, categories);
   const then = applyEditCommand(cardFromItem(withNote, today), "장소 지우고 서울역으로", today, categories);
 
-  expect(both !== undefined && both !== REPEAT_DATE_REFUSAL && both.changes).toEqual(["장소: 3층 회의실 → 없음", "메모: 자료 준비 → 없음"]);
+  expect(both !== undefined && both !== REPEAT_DATE_REFUSAL && both.changes).toEqual(["장소: 3층 회의실 → 없음", "비고: 자료 준비 → 없음"]);
   expect(then !== undefined && then !== REPEAT_DATE_REFUSAL && then.card.place).toBe("");
 });
 
@@ -292,4 +292,97 @@ describe("review fixes (2026-12-15)", () => {
     expect(withPlace?.card).toMatchObject({ place: "서울역", timeMode: "exact", start: "15:00" });
     expect(withTitle?.card).toMatchObject({ title: "팀 회의", date: "2026-10-06" });
   });
+});
+
+/** [date, start, end] after the request; the item is on Wednesday 10/7 at 16:00 unless `time` says otherwise. */
+function after(text: string, time: ItemTime = item.time) {
+  const result = applyEditCommand(cardFromItem({ ...item, time }, today), text, today, categories);
+
+  return result === undefined || result === REPEAT_DATE_REFUSAL ? result : [result.card.date, result.card.start, result.card.end];
+}
+
+/** An exact time from [hour, minute] pairs. */
+function clock(start: [number, number], end?: [number, number]): ItemTime {
+  const from = { hour: start[0], minute: start[1] };
+
+  return end === undefined ? { kind: "exact", start: from } : { kind: "exact", start: from, end: { hour: end[0], minute: end[1] } };
+}
+
+describe("shifts by hours and months (2026-12-25)", () => {
+  test.each([
+    ["1시간 미뤄", "17:00"],
+    ["한 시간 반 늦춰줘", "17:30"],
+    ["1시간 30분 뒤로", "17:30"],
+    ["두 시간 늦게", "18:00"],
+    ["30분 당겨", "15:30"],
+    ["십오분 앞당겨 줘", "15:45"],
+    ["반시간 일찍", "15:30"],
+  ])("%s moves the time", (text, start) => {
+    expect(after(text)).toEqual(["2026-10-07", start, ""]);
+  });
+
+  test("the length stays, and past midnight the date moves too", () => {
+    expect(after("1시간 미뤄", clock([14, 0], [15, 30]))).toEqual(["2026-10-07", "15:00", "16:30"]);
+    expect(after("1시간 미뤄", clock([23, 30]))).toEqual(["2026-10-08", "00:30", ""]);
+    expect(after("30분 당겨", clock([0, 10]))).toEqual(["2026-10-06", "23:40", ""]);
+  });
+
+  test("a time of day or an undecided time has no minutes to move", () => {
+    expect(after("1시간 미뤄", { kind: "slot", slot: "dinner" })).toBeUndefined();
+    expect(after("1시간 미뤄", { kind: "undecided" })).toBeUndefined();
+  });
+
+  test.each([
+    ["한 달 미뤄", "2026-11-07"],
+    ["다음 달로 미뤄", "2026-11-07"],
+    ["2개월 뒤로", "2026-12-07"],
+    ["두 주 미뤄", "2026-10-21"],
+    ["보름 뒤로", "2026-10-22"],
+    ["열흘 당겨", "2026-09-27"],
+    ["하루 미루고 1시간 당겨", "2026-10-08"],
+  ])("%s moves the date", (text, date) => {
+    expect(after(text)).toMatchObject([date, text.includes("시간") ? "15:00" : "16:00", ""]);
+  });
+
+  test("25일로 미뤄 names the day, 25일 미뤄 counts days", () => {
+    expect(after("25일로 미뤄")).toEqual(["2026-10-25", "16:00", ""]);
+    expect(after("25일 미뤄")).toEqual(["2026-11-01", "16:00", ""]);
+  });
+
+  test("on a repeating item a new time is the series', and one past midnight only that day's", () => {
+    const [day, night] = [clock([16, 30]), clock([23, 30])].map((time) => applyEditCommand(cardFromItem({ ...weekly, time }, today), "1시간 미뤄", today, categories, "2026-10-14"));
+
+    expect(day).toMatchObject({ card: { repeat: true, date: "2026-09-30", start: "17:30" } });
+    expect(night).toMatchObject({ card: { repeat: false, date: "2026-10-15", start: "00:30" } });
+  });
+});
+
+describe("the end time (2026-12-25)", () => {
+  test("끝나는 시간 moves only the end, read as the end of that range", () => {
+    const day = "2026-10-07";
+
+    expect(after("끝나는 시간 5시로", clock([14, 0], [15, 0]))).toEqual([day, "14:00", "17:00"]);
+    expect(after("종료 시각을 오후 6시 반으로 바꿔", clock([14, 0], [15, 0]))).toEqual([day, "14:00", "18:30"]);
+    expect(after("끝나는 시간은 11시로", clock([9, 0], [10, 0]))).toEqual([day, "09:00", "11:00"]);
+    expect(after("종료 10시로", clock([20, 0], [21, 0]))).toEqual([day, "20:00", "22:00"]);
+    expect(after("끝나는 시간 17:20으로", clock([14, 0], [15, 0]))).toEqual([day, "14:00", "17:20"]);
+    expect(after("끝나는 시간 6시로", clock([16, 0]))).toEqual([day, "16:00", "18:00"]);
+    expect(after("2시 반으로 바꾸고 끝나는 시간은 4시로", clock([14, 0], [15, 0]))).toEqual([day, "14:30", "16:00"]);
+  });
+
+  test("5시까지로 is the end of an item that has one, and the due time of one that has none", () => {
+    const day = "2026-10-07";
+
+    expect(after("5시까지로 바꿔", clock([14, 0], [15, 0]))).toEqual([day, "14:00", "17:00"]);
+    expect(after("3시부터 5시까지로", clock([14, 0], [15, 0]))).toEqual([day, "15:00", "17:00"]);
+    expect(after("6시까지로 바꿔", clock([16, 0]))).toEqual([day, "18:00", ""]);
+  });
+});
+
+test("비고 is the note, as the edit screen calls it", () => {
+  expect(edit("비고에 노트북 챙기기 추가")?.changes).toEqual(["비고: 없음 → 노트북 챙기기"]);
+
+  const cleared = applyEditCommand(cardFromItem({ ...item, note: "자료" }, today), "비고 지워", today, categories);
+
+  expect(cleared).toMatchObject({ changes: ["비고: 자료 → 없음"] });
 });

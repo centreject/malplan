@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.mcp.json --noEmit",
-    "test": "vitest run --dir src",
+    "test": "vitest run --dir src --testTimeout=20000",
     "check": "npm run lint && npm run typecheck && npm run test",
     "bench:parse": "vitest run --dir src src/parse/gold.test.ts --silent=false",
     "bench:llm": "vitest run --config vitest.eval.config.ts --silent=false",

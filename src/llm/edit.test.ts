@@ -66,11 +66,18 @@ describe("edit by AI", () => {
   test("clearing one field does not clear the other when both are mentioned, unless requested together", () => {
     const placed = { ...card, place: "강남역", note: "예약함" };
 
-    expect(applyEditReply(placed, '{"place":"","note":""}', categories, "장소는 그대로 두고 메모만 지워")?.changes).toEqual(["메모: 예약함 → 없음"]);
+    expect(applyEditReply(placed, '{"place":"","note":""}', categories, "장소는 그대로 두고 메모만 지워")?.changes).toEqual(["비고: 예약함 → 없음"]);
     expect(applyEditReply(placed, '{"place":"","note":""}', categories, "메모는 남기고 장소 없애")?.changes).toEqual(["장소: 강남역 → 없음"]);
     expect(applyEditReply(placed, '{"place":"","note":""}', categories, "장소랑 메모 다 지워")?.changes).toEqual([
       "장소: 강남역 → 없음",
-      "메모: 예약함 → 없음",
+      "비고: 예약함 → 없음",
     ]);
   });
+});
+
+test("비고 지워 lets an empty note clear it, as 메모 지워 does", () => {
+  const noted = cardFromItem({ ...item, note: "자료" }, "2026-10-05");
+
+  expect(applyEditReply(noted, '{"note":""}', [], "비고 지워 줘")?.card.note).toBe("");
+  expect(applyEditReply(noted, '{"note":""}', [], "이름 좀 다듬어")).toBeUndefined();
 });

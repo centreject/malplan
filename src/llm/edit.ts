@@ -51,10 +51,12 @@ function editSchema(categories: Category[]): ReplyJsonSchema {
   };
 }
 
-/** "장소 지워", "메모 없애": only then may an empty place or note clear what is there, each the one it names. */
+/** "장소 지워", "비고 없애": only then may an empty place or note clear what is there, each the one it names. */
 const CLEARS = "(?:지워|지우|없애|빼|비워|삭제)";
 
-/** Whether `request` asks to clear `target` without crossing `other` (except explicit pairs like "장소랑 메모 다 지워"). */
+const NOTE_WORD = "(?:비고|메모)";
+
+/** Whether `request` asks to clear `target` without crossing `other` (except explicit pairs like "장소랑 비고 다 지워"). */
 function clearsField(request: string, target: string, other: string): boolean {
   const direct = new RegExp(`${target}(?:(?!${other}).)*${CLEARS}`);
   const pair = `(?:${target}\\s*(?:와|과|랑|하고|,|·|및)\\s*${other}|${other}\\s*(?:와|과|랑|하고|,|·|및)\\s*${target})`;
@@ -75,8 +77,8 @@ export function applyEditReply(card: Card, reply: string, categories: Category[]
 
   const next: Card = { ...card };
   const category = categories.find((c) => c.name === patch.category);
-  const clearsPlace = clearsField(request, "장소", "메모");
-  const clearsNote = clearsField(request, "메모", "장소");
+  const clearsPlace = clearsField(request, "장소", NOTE_WORD);
+  const clearsNote = clearsField(request, NOTE_WORD, "장소");
 
   if (patch.title !== undefined && patch.title !== "") {
     next.title = patch.title;
