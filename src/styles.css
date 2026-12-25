@@ -1038,11 +1038,21 @@ ul {
   white-space: nowrap;
 }
 
+/* A full day squeezes its list, never the holiday's name above it. */
+.week-holiday {
+  flex: none;
+}
+
 .week-items {
   display: grid;
   gap: 4px;
   margin-top: 8px;
   overflow: hidden;
+}
+
+.week-items > .is-over {
+  order: 1;
+  visibility: hidden;
 }
 
 .week-item {

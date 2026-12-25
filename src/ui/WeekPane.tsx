@@ -1,10 +1,11 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { DayMenu, ItemMenu } from "./ContextMenu";
 import { partsOf, weekdayOf, type IsoDate } from "../domain/date";
 import type { Category, Item } from "../domain/item";
-import { occurrencesOn } from "../domain/schedule";
+import { occurrencesOn, type Occurrence } from "../domain/schedule";
 import { shortDate, startLabel, weekdayName } from "./format";
 import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { useWholeRows } from "./fitRows";
 import { ItemMark, PaneHeader } from "./parts";
 
 const VISIBLE_PER_DAY = 5;
@@ -34,7 +35,6 @@ type WeekPaneProps = {
 export function WeekPane(props: WeekPaneProps) {
   const first = props.dates[0] ?? props.today;
   const last = props.dates.at(-1) ?? props.today;
-  const openMenu = useContext(ItemMenu);
   const openDayMenu = useContext(DayMenu);
   /** The day an item is being dragged over. */
   const [dropOn, setDropOn] = useState<IsoDate>();
@@ -91,38 +91,48 @@ export function WeekPane(props: WeekPaneProps) {
                 <span className="week-date num">{partsOf(date).day}</span>
               </button>
               {holiday !== undefined && <span className="week-holiday">{holiday}</span>}
-              <ul className="week-items">
-                {occurrences.slice(0, VISIBLE_PER_DAY).map(({ item, done }) => (
-                  <li key={item.id}>
-                    <button type="button" draggable onDragStart={(event) => startDrag(event, item.id, date)} className={`week-item item-open ${done ? "is-done" : ""}`} onClick={() => props.onEdit(item, date)} onContextMenu={(event) => openMenu(event, item, date)}>
-                      <ItemMark
-                        category={props.categories.find((c) => c.id === item.categoryId)}
-                        task={item.kind === "task"}
-                        done={done}
-                      />
-                      <span className="week-item-time num">{startLabel(item.time)}</span>
-                      <span className="week-item-title">{item.title}</span>
-                    </button>
-                  </li>
-                ))}
-                {occurrences.length > VISIBLE_PER_DAY && (
-                  <li>
-                    {/* The day pane lists them all. */}
-                    <button
-                      type="button"
-                      className="week-more"
-                      onClick={() => props.onSelect(date)}
-                      aria-label={`${partsOf(date).day}일 외 ${occurrences.length - VISIBLE_PER_DAY}개 보기`}
-                    >
-                      +{occurrences.length - VISIBLE_PER_DAY}
-                    </button>
-                  </li>
-                )}
-              </ul>
+              <DayItems date={date} occurrences={occurrences} categories={props.categories} onSelect={props.onSelect} onEdit={props.onEdit} />
             </li>
           );
         })}
       </ol>
     </section>
+  );
+}
+
+type DayItemsProps = Pick<WeekPaneProps, "categories" | "onSelect" | "onEdit"> & { date: IsoDate; occurrences: Occurrence[] };
+
+/** One day's items, as many as its column shows whole, then "+n" for the rest. */
+function DayItems({ date, occurrences, categories, onSelect, onEdit }: DayItemsProps) {
+  const openMenu = useContext(ItemMenu);
+  const list = useRef<HTMLUListElement>(null);
+  const fit = useWholeRows(list, occurrences.length);
+  const left = occurrences.length - Math.min(fit, VISIBLE_PER_DAY);
+
+  return (
+    <ul ref={list} className="week-items">
+      {occurrences.slice(0, VISIBLE_PER_DAY).map(({ item, done }, index) => (
+        // Rows that do not fit go after "+n", unseen.
+        <li key={item.id} className={index < fit ? "" : "is-over"}>
+          <button type="button" draggable onDragStart={(event) => startDrag(event, item.id, date)} className={`week-item item-open ${done ? "is-done" : ""}`} onClick={() => onEdit(item, date)} onContextMenu={(event) => openMenu(event, item, date)}>
+            <ItemMark
+              category={categories.find((c) => c.id === item.categoryId)}
+              task={item.kind === "task"}
+              done={done}
+            />
+            <span className="week-item-time num">{startLabel(item.time)}</span>
+            <span className="week-item-title">{item.title}</span>
+          </button>
+        </li>
+      ))}
+      {left > 0 && (
+        <li data-more>
+          {/* The day pane lists them all. */}
+          <button type="button" className="week-more" onClick={() => onSelect(date)} aria-label={`${partsOf(date).day}일 외 ${left}개 보기`}>
+            +{left}
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
