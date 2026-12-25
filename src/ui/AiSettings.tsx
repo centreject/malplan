@@ -270,7 +270,7 @@ export function AiSettings({ settings, onChange }: AiSettingsProps) {
               <input
                 list="ai-model-list"
                 value={settings.model}
-                placeholder={settings.provider === "openrouter" ? "예: google/gemini-2.5-flash-lite" : settings.provider === "custom" ? "서버의 모델 이름 (예: qwen3:4b)" : DEFAULT_MODELS[settings.provider]}
+                placeholder={settings.provider === "openrouter" ? "예: google/gemini-3.5-flash-lite" : settings.provider === "custom" ? "서버의 모델 이름 (예: qwen3:4b)" : DEFAULT_MODELS[settings.provider]}
                 onChange={(event) => onChange({ ...settings, model: event.target.value.trim() })}
               />
             </label>

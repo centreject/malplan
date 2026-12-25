@@ -56,7 +56,7 @@ describe("switchProvider", () => {
   });
 
   test("a provider used for the first time gets its default model", () => {
-    expect(switchProvider(settings, "gemini").model).toBe("gemini-2.5-flash-lite");
+    expect(switchProvider(settings, "gemini").model).toBe("gemini-3.5-flash-lite");
   });
 });
 
@@ -139,6 +139,18 @@ describe("chatBody", () => {
     expect(chatBody("m", prompt, "plain")).not.toContain("response_format");
     // A custom server with no model name is called "local" too, but is not known to take the schema.
     expect(chatBody(LOCAL_MODEL, prompt, "plain")).not.toContain("response_format");
+  });
+});
+
+describe("chatBody temperature", () => {
+  test("0 for every model but Gemini 3 and later, which take none", () => {
+    for (const model of [LOCAL_MODEL, "qwen3:4b", "google/gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]) {
+      expect(JSON.parse(chatBody(model, prompt, "plain"))).toMatchObject({ model, temperature: 0 });
+    }
+
+    for (const model of ["gemini-3.5-flash-lite", "gemini-helium"]) {
+      expect(JSON.parse(chatBody(model, prompt, "plain"))).not.toHaveProperty("temperature");
+    }
   });
 });
 

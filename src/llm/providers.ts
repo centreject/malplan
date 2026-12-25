@@ -20,7 +20,8 @@ export type ProviderId = (typeof PROVIDERS)[number]["id"];
 
 export const DEFAULT_MODELS: Record<ProviderId, string> = {
   local: "",
-  gemini: "gemini-2.5-flash-lite",
+  // 2.5 is closed to anyone who has not used it before (Google's models page, 2026-12).
+  gemini: "gemini-3.5-flash-lite",
   anthropic: "claude-opus-5-5",
   openrouter: "",
   custom: "",
@@ -123,7 +124,7 @@ export async function chatContent(response: Response): Promise<string | undefine
 
 type ChatBody = {
   model: string;
-  temperature: number;
+  temperature?: number;
   messages: { role: "system" | "user"; content: string }[];
   response_format?: { type: "json_schema"; json_schema: { name: string; schema: ReplyJsonSchema } };
 };
@@ -138,12 +139,16 @@ export const LOCAL_MODEL = "local";
 export function chatBody(model: string, prompt: Prompt, schema: "schema" | "plain"): string {
   const body: ChatBody = {
     model,
-    temperature: 0,
     messages: [
       { role: "system", content: prompt.system },
       { role: "user", content: prompt.user },
     ],
   };
+
+  // The least random reply. Gemini 3 and later no longer take a temperature: Google asks to leave it out.
+  if (!/^gemini-(?!2\.)/.test(model)) {
+    body.temperature = 0;
+  }
 
   if (schema === "schema") {
     body.response_format = { type: "json_schema", json_schema: { name: "extraction", schema: prompt.schema } };
