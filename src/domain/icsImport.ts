@@ -39,7 +39,7 @@ export function parseIcs(text: string, zone: string, categoryId: string): IcsImp
       continue;
     }
 
-    if (component.kind === "VEVENT" && first("STATUS")?.value.toUpperCase() === "CANCELLED") {
+    if (first("STATUS")?.value.toUpperCase() === "CANCELLED") {
       continue;
     }
 
@@ -117,23 +117,33 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
     warnings.push(`${title}: 음력 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
   }
 
+  const extraDates = props.flatMap((p) => (p.name === "RDATE" ? p.value.split(",") : [])).length;
+
+  if (extraDates > 0) {
+    warnings.push(`${title}: 따로 정한 날짜 ${extraDates}개(RDATE)는 가져오지 않았습니다.`);
+  }
+
+  // A date-only end is exclusive (the day after the last); a timed one past midnight within a day is an overnight time.
+  const last = end === undefined ? start.date : start.clock === undefined || end.clock === undefined ? addDays(end.date, -1) : end.date;
+  const overnight = start.clock !== undefined && end?.clock !== undefined && last === addDays(start.date, 1) && minutesOf(end.clock) <= minutesOf(start.clock);
+  const severalDays = last > start.date && !overnight;
   const rrule = props.find((p) => p.name === "RRULE");
 
   if (rrule !== undefined) {
     const rule = recurrence(rrule.value, start.date, zone, props);
 
     if (rule !== undefined) {
+      if (severalDays) {
+        warnings.push(`${title}: 여러 날에 걸친 반복은 회차마다 첫 날만 넣었습니다.`);
+      }
+
       return { when: { kind: "recurring", rule }, time };
     }
 
     warnings.push(`${title}: 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
   }
 
-  // A date-only end is exclusive (the day after the last); a timed one past midnight within a day is an overnight time.
-  const last = end === undefined ? start.date : start.clock === undefined || end.clock === undefined ? addDays(end.date, -1) : end.date;
-  const overnight = start.clock !== undefined && end?.clock !== undefined && last === addDays(start.date, 1) && minutesOf(end.clock) <= minutesOf(start.clock);
-
-  if (last > start.date && !overnight) {
+  if (severalDays) {
     return { when: { kind: "range", start: start.date, end: last }, time: start.clock === undefined ? time : { kind: "exact", start: start.clock } };
   }
 

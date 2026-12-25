@@ -282,3 +282,40 @@ describe("malplan's own time on round-trip (review 2026-12-10)", () => {
     expect(parsed.items[0]?.id).toBe("ics-0-회의");
   });
 });
+
+function read(...lines: string[]) {
+  return parseIcs(["BEGIN:VCALENDAR", ...lines, "END:VCALENDAR"].join("\r\n"), "Asia/Seoul", "c");
+}
+
+describe("what a file holds that malplan does not (2026-12-25)", () => {
+  test("a cancelled to-do is left out, as a cancelled event is", () => {
+    expect(read("BEGIN:VTODO", "UID:1", "SUMMARY:취소한 일", "STATUS:CANCELLED", "END:VTODO")).toEqual({ items: [], warnings: [] });
+  });
+
+  test("a repeat several days long keeps each time's first day, and says so", () => {
+    const { items, warnings } = read("BEGIN:VEVENT", "UID:1", "SUMMARY:워크숍", "DTSTART;VALUE=DATE:20270108", "DTEND;VALUE=DATE:20270111", "RRULE:FREQ=YEARLY", "END:VEVENT");
+
+    expect(items[0]?.when).toMatchObject({ kind: "recurring", rule: { freq: "yearly", month: 1, day: 8 } });
+    expect(warnings).toEqual(["워크숍: 여러 날에 걸친 반복은 회차마다 첫 날만 넣었습니다."]);
+  });
+
+  test("a one-day repeat, and one that ends after midnight, say nothing", () => {
+    expect(read("BEGIN:VEVENT", "UID:1", "SUMMARY:하루", "DTSTART;VALUE=DATE:20270108", "DTEND;VALUE=DATE:20270109", "RRULE:FREQ=YEARLY", "END:VEVENT").warnings).toEqual([]);
+    expect(read("BEGIN:VEVENT", "UID:2", "SUMMARY:밤", "DTSTART:20270108T220000", "DTEND:20270109T010000", "RRULE:FREQ=WEEKLY", "END:VEVENT").warnings).toEqual([]);
+  });
+
+  test("extra dates are counted in a warning", () => {
+    const { items, warnings } = read("BEGIN:VEVENT", "UID:1", "SUMMARY:비정기", "DTSTART;VALUE=DATE:20270108", "RDATE;VALUE=DATE:20270120,20270205", "RDATE;VALUE=DATE:20270301", "END:VEVENT");
+
+    expect(items).toHaveLength(1);
+    expect(warnings).toEqual(["비정기: 따로 정한 날짜 3개(RDATE)는 가져오지 않았습니다."]);
+  });
+
+  test("malplan's own 음력 repeat, exported with its dates, brings no warning", () => {
+    const birthday: Item = { id: "m", title: "엄마 생신", kind: "event", categoryId: "c", when: { kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5, start: "2026-12-07" } }, time: { kind: "anytime" }, done: [] };
+    const again = parseIcs(toIcs([birthday], "20261225T000000Z"), "Asia/Seoul", "c");
+
+    expect(again.warnings).toEqual([]);
+    expect(again.items[0]?.when).toMatchObject({ kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5 } });
+  });
+});
