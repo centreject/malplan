@@ -1,6 +1,6 @@
 [package]
 name = "malplan"
-version = "0.2.36"
+version = "0.2.37"
 license = "MIT"
 description = "Natural-language Korean schedule and to-do app"
 authors = ["centreject"]

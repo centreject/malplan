@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.37 (2026-12-25)
+
+- Reminders missed while the app was off or the PC slept come once it is back: for a set time until it starts, for 아침, 점심, 저녁 and 밤 while they last. After a start they wait for the first Google Drive round, so an item moved or finished on another PC does not ring.
+- 노동절 (from 2026-05-01) and 제헌절 are public holidays, with their substitute days.
+- A completed task stays completed when its date is changed in the edit screen or through MCP. A repeating task moved to other weekdays as a whole no longer shows every past week as 밀린 할 일.
+- The week pane shows only whole items on a full day and always says how many are left; before, the last one was cut and the "+n" below it hidden. A holiday's name there is no longer cut in half.
+- Parser, dates that were read wrong without a word: "다음 달 셋째 주말", "낼 3시", "28~30일", "다음주 월~수", and where a repeat starts or ends ("내일부터 매일", "3월까지 매주 월요일", "3일 동안 매일").
+- Parser, newly read: "매달 말일", "매주 평일", "주말마다", "월수금", "수요일 빼고 매일", "2주에 한 번", "이틀마다", "분기마다", "매년 추석", "다음주 수목", "새해 첫날", "D-3", "12. 28.(월)", "내일부터는", "자정 10분 전". "평일 저녁", "내년 초", "3월에" and "주 3회" are marked "날짜 확인".
+- 말로 고치기 moves by minutes, hours and months ("1시간 미뤄", "한 달 미뤄") and changes the end time ("끝나는 시간 5시로"). "25일로 미뤄" is the 25th, not 25 days later. The note is called 비고 everywhere, and "비고 지워" is read.
+- A repeat's label says when it starts if that is later, and the year of an end in another year.
+- Importing a calendar file says what it could not bring in (extra dates, repeats several days long) and leaves out cancelled to-dos.
+- The MCP tools pass on what the parser guessed ("추정: 날짜 확인"), and move by hours too.
+- Gemini starts with 3.5 Flash-Lite: 2.5 is closed to anyone who has not used it before. A model already chosen stays.
+- Security: rustls, rustls-webpki, webpki-roots, serde_json, url, tokio and cookie updated to versions without their known advisories.
+
 ## 0.2.36 (2026-12-16)
 
 - Keyboard: Tab moves from a crowded day in the month view into its full list, item by item; before, the list closed and the focus was lost. Escape in the list closes it and goes back to the day.
