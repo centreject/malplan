@@ -7,6 +7,7 @@ import { guessCategory } from "./categoryKinds";
 import type { Category, ChecklistEntry, Item, ItemTime, ItemWhen } from "./item";
 import { solarToLunar } from "./holidays";
 import type { Recurrence } from "./recurrence";
+import { keepDone } from "./schedule";
 
 export type CardKind = "event" | "task" | "undated";
 
@@ -266,7 +267,7 @@ export function itemFromCard(card: Card, id: string): Item {
 /**
  * Saving an edit: `opened` is the item the form started from (as the form itself would save it untouched),
  * `edited` what the form holds now. Only fields that differ between them are applied to `current`, so a title
- * or a check-off another device made while the form was open stays.
+ * or a check-off another device made while the form was open stays. A completed task whose date changed stays completed.
  */
 export function applyEdit(current: Item, opened: Item, edited: Item): Item {
   // "today" only fills the form's date for an undated item, which itemFromCard drops again.
@@ -305,7 +306,7 @@ export function applyEdit(current: Item, opened: Item, edited: Item): Item {
     item.remindMinutes = remindMinutes;
   }
 
-  return item;
+  return keepDone(item, current);
 }
 
 function whenFromCard(card: Card): ItemWhen {

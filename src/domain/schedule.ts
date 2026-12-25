@@ -49,6 +49,17 @@ export function doneKey(item: Item, date: IsoDate | undefined): string | undefin
   }
 }
 
+/**
+ * `edited` with the completion `original` had. A completion is stored under the item's date, so a changed date would
+ * otherwise undo it. Repeating items keep one check per occurrence and are left as they are.
+ */
+export function keepDone(edited: Item, original: Item): Item {
+  const before = doneKey(original, undefined);
+  const after = doneKey(edited, undefined);
+
+  return before === undefined || after === undefined || before === after ? edited : { ...edited, done: original.done.includes(before) ? [after] : [] };
+}
+
 /** Whether the task is done on `date` (its occurrence; ignored unless it repeats). Events are never done. */
 export function isDone(item: Item, date: IsoDate | undefined): boolean {
   const key = doneKey(item, date);

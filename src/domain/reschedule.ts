@@ -1,7 +1,7 @@
 import { addDays, dayNumber, weekdayOf, type IsoDate } from "./date";
 import { editOccurrence } from "./series";
 import type { Item } from "./item";
-import { missedDates } from "./schedule";
+import { keepDone, missedDates } from "./schedule";
 
 export type QuickTargets = { today: IsoDate; tomorrow: IsoDate; weekend: IsoDate; nextMonday: IsoDate };
 
@@ -78,14 +78,12 @@ export function moveOccurrence(items: Item[], id: string, from: IsoDate, to: Iso
 
   switch (when.kind) {
     case "single":
-      return items.map((i) => (i.id === id ? { ...i, when: { kind: "single", date: to }, done: i.done.includes(from) ? [to] : [] } : i));
+      return items.map((i) => (i.id === id ? keepDone({ ...i, when: { kind: "single", date: to } }, i) : i));
 
     case "range": {
       const shift = dayNumber(to) - dayNumber(from);
-      const end = addDays(when.end, shift);
 
-      // A range is done under its last day.
-      return items.map((i) => (i.id === id ? { ...i, when: { kind: "range", start: addDays(when.start, shift), end }, done: i.done.includes(when.end) ? [end] : [] } : i));
+      return items.map((i) => (i.id === id ? keepDone({ ...i, when: { kind: "range", start: addDays(when.start, shift), end: addDays(when.end, shift) } }, i) : i));
     }
 
     case "recurring":

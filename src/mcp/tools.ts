@@ -5,7 +5,7 @@ import { addDays, weekdayOf, type IsoDate } from "../domain/date";
 import { WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { Category, Item } from "../domain/item";
 import { REPEAT_DATE_REFUSAL, applyEditCommand } from "../domain/editCommand";
-import { doneKey, occurrencesOn, occursOn } from "../domain/schedule";
+import { doneKey, keepDone, occurrencesOn, occursOn } from "../domain/schedule";
 import { deleteOccurrence, editOccurrence, type SeriesScope } from "../domain/series";
 import { searchItems } from "../domain/search";
 import { parseKorean } from "../parse/parseKorean";
@@ -236,7 +236,7 @@ export async function editSchedule(
   // A date moved on one occurrence turned the card into a one-off: only that occurrence. Anything else: the series.
   const items = recurring && request.date !== undefined && edited.when.kind !== "recurring"
     ? editOccurrence(board.items, item, edited, request.date, "this", makeId)
-    : board.items.map((i) => (i.id === item.id ? edited : i));
+    : board.items.map((i) => (i.id === item.id ? keepDone(edited, item) : i));
 
   const next = { ...board, items };
 

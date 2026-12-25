@@ -152,6 +152,15 @@ describe("mcp tools", () => {
     expect((await editSchedule(store, next, { id: "e1", text: "음", date: undefined, save: true }, today, () => "x")).text).toMatch(/^바꿀 내용을 찾지 못했습니다/);
   });
 
+  test("a completed task stays completed when its date is moved", async () => {
+    const { store, board } = await seeded();
+    const { next } = await addSchedule(store, board, "수요일까지 보고서 제출", today, () => "t1");
+    const done = await completeTask(store, next, "t1", undefined);
+    const moved = await editSchedule(store, done.next, { id: "t1", text: "하루 미뤄", date: undefined, save: true }, today, () => "x");
+
+    expect(moved.next.items[0]).toMatchObject({ when: { kind: "single", date: "2026-10-08" }, done: ["2026-10-08"] });
+  });
+
   test("moving one occurrence of a repeating item needs its date and leaves the rest", async () => {
     const { store, board } = await seeded();
     const { next } = await addSchedule(store, board, "매주 월요일 오후 3시 회의", today, () => "r1");

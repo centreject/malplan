@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { Item } from "./item";
 import { expand, type Recurrence } from "./recurrence";
-import { deleteOccurrence, editOccurrence } from "./series";
+import { missedDates } from "./schedule";
+import { deleteOccurrence, editOccurrence, skipNewPast } from "./series";
 
 const weekly: Item = {
   id: "w",
@@ -197,5 +198,40 @@ describe("first real occurrence after rule.start (2026-12-15)", () => {
     const [savedUndone] = editOccurrence([onlyLaterDone], onlyLaterDone, movedUndone, "2026-10-07", "future", newId);
 
     expect(savedUndone?.done).toEqual([]);
+  });
+});
+
+/** `weekly` with its rule changed. */
+function ruled(fields: Partial<Recurrence & { freq: "weekly" }>): Item {
+  return { ...weekly, when: { kind: "recurring", rule: { freq: "weekly", weekdays: [3], start: "2026-10-07", ...fields } } };
+}
+
+describe("skipNewPast", () => {
+  const today = "2026-10-26";
+  const missed = (item: Item) => missedDates(skipNewPast(item, weekly, today), today);
+
+  test("a series moved to another weekday has no days overdue that were never due", () => {
+    // Wednesdays 10/7, 10/14 (missed) and 10/21; then the whole series becomes Thursdays.
+    expect(missed(weekly)).toEqual(["2026-10-14"]);
+    expect(missed(ruled({ weekdays: [4] }))).toEqual([]);
+    // A weekday added: the days it already had stay as they were.
+    expect(missed(ruled({ weekdays: [3, 4] }))).toEqual(["2026-10-14"]);
+  });
+
+  test("an earlier start or a later end is the user's own wish: those days stay due", () => {
+    expect(missed(ruled({ start: "2026-09-30" }))).toEqual(["2026-09-30", "2026-10-14"]);
+
+    const ended = ruled({ until: "2026-10-14" });
+
+    expect(missedDates(skipNewPast(weekly, ended, today), today)).toEqual(["2026-10-14"]);
+    expect(missedDates(skipNewPast({ ...weekly, done: [] }, { ...ended, done: [] }, today), today)).toEqual(["2026-10-07", "2026-10-14", "2026-10-21"]);
+  });
+
+  test("an unchanged rule and an event come back as they are", () => {
+    expect(skipNewPast(edited, weekly, today)).toBe(edited);
+
+    const event: Item = { ...ruled({ weekdays: [4] }), kind: "event" };
+
+    expect(skipNewPast(event, weekly, today)).toBe(event);
   });
 });

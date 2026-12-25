@@ -1,7 +1,7 @@
 // Editing or deleting one occurrence of a recurring item: this one only, this and following, or all.
 import { addDays, dayNumber, type IsoDate } from "./date";
 import type { Item } from "./item";
-import type { Recurrence } from "./recurrence";
+import { expand, type Recurrence } from "./recurrence";
 import { doneKey, firstOccurrence } from "./schedule";
 
 export type SeriesScope = "this" | "future" | "all";
@@ -67,6 +67,32 @@ export function deleteOccurrence(items: Item[], id: string, date: IsoDate, scope
   const replacement = scope === "this" ? skip(original, rule, date) : endBefore(original, rule, date);
 
   return items.map((item) => (item.id === original.id ? replacement : item));
+}
+
+/**
+ * A repeating task moved to other days as a whole ("매주 수요일" → 목요일): the new days before today were never due, so
+ * they are skipped rather than all turning up as 밀린 할 일. Only where both rules ran: days before the old start or
+ * after the old end are there because the user moved those.
+ */
+export function skipNewPast(edited: Item, original: Item, today: IsoDate): Item {
+  const before = recurrenceOf(original);
+  const rule = recurrenceOf(edited);
+
+  if (before === undefined || rule === undefined || edited.kind !== "task") {
+    return edited;
+  }
+
+  const yesterday = addDays(today, -1);
+
+  const both = {
+    from: before.start > rule.start ? before.start : rule.start,
+    to: before.until !== undefined && before.until < yesterday ? before.until : yesterday,
+  };
+
+  const due = new Set(expand(before, both));
+  const never = expand(rule, both).filter((date) => !due.has(date) && !edited.done.includes(date));
+
+  return never.length === 0 ? edited : { ...edited, when: { kind: "recurring", rule: { ...rule, except: [...new Set([...(rule.except ?? []), ...never])].toSorted() } } };
 }
 
 /** A one-off made from the occurrence on `date`: done if that occurrence was, under its own key (it may have moved). */

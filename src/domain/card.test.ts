@@ -354,6 +354,11 @@ describe("splitTitle", () => {
   });
 });
 
+/** `before` opened in the form, changed there and saved. */
+function savedWith(before: Item, change: Partial<Card>): Item {
+  return applyEdit(before, before, itemFromCard({ ...cardFromItem(before, today), ...change }, before.id));
+}
+
 describe("applyEdit", () => {
   const opened = item({ kind: "task", when: { kind: "single", date: today }, note: "옛 메모", remindMinutes: 30 });
   const formOf = (change: Partial<Card>) => itemFromCard({ ...cardFromItem(opened, today), ...change }, opened.id);
@@ -375,6 +380,19 @@ describe("applyEdit", () => {
     const renamed = itemFromCard({ ...cardFromItem(listed, today), title: "출장" }, listed.id);
 
     expect(applyEdit(ticked, listed, renamed).checklist).toEqual([{ text: "여권", done: true }]);
+  });
+
+  test("a completed task stays completed when the form changes its date, its last day or gives it one", () => {
+    const single = item({ kind: "task", when: { kind: "single", date: "2026-10-02" }, done: ["2026-10-02"] });
+    const range = item({ kind: "task", when: { kind: "range", start: "2026-10-01", end: "2026-10-02" }, done: ["2026-10-02"] });
+    const undated = item({ kind: "task", when: { kind: "none" }, time: { kind: "anytime" }, done: ["done"] });
+
+    expect(savedWith(single, { date: "2026-10-03" }).done).toEqual(["2026-10-03"]);
+    expect(savedWith(range, { endDate: "2026-10-04" }).done).toEqual(["2026-10-04"]);
+    expect(savedWith(undated, { kind: "task", date: "2026-10-03" }).done).toEqual(["2026-10-03"]);
+    expect(savedWith(single, { kind: "undated" }).done).toEqual(["done"]);
+    // Not done, with a check left from a date it had before: moving it there does not tick it.
+    expect(savedWith({ ...single, done: ["2026-10-03"] }, { date: "2026-10-03" }).done).toEqual([]);
   });
 
   test("a field cleared in the form is removed; an untouched form changes nothing", () => {

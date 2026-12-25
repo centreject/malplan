@@ -17,7 +17,7 @@ import type { Category, Item } from "./domain/item";
 import { holidaysForYears, mergeHolidays } from "./domain/holidays";
 import { shortDate } from "./domain/format";
 import { moveOccurrence, reschedule } from "./domain/reschedule";
-import { deleteOccurrence, editOccurrence, type SeriesScope } from "./domain/series";
+import { deleteOccurrence, editOccurrence, skipNewPast, type SeriesScope } from "./domain/series";
 import { daysAround, doneKey, isDone, overdueTasks } from "./domain/schedule";
 import { weekLabel, weekStartOf } from "./domain/weeks";
 import { parseKorean } from "./parse/parseKorean";
@@ -388,7 +388,7 @@ export default function App() {
       const original = board.items.find((item) => item.id === drafts[0]?.id);
       const form = result.items.find((item) => item.id === original?.id);
       // Only what the form changed is saved: the item may have changed on another device since it was opened.
-      const edited = original !== undefined && form !== undefined && opened !== undefined ? applyEdit(original, opened, form) : form;
+      const edited = original !== undefined && form !== undefined && opened !== undefined ? skipNewPast(applyEdit(original, opened, form), original, now.today) : form;
 
       return {
         ...board,
