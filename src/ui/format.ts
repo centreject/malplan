@@ -53,7 +53,7 @@ export function untilLabel(minutes: number): string {
 }
 
 /** One-line preview of what the parser understood, shown under the input. */
-export function parseSummary(result: ParseResult): string {
+export function parseSummary(result: ParseResult, today: IsoDate): string {
   const parts: string[] = [];
   const date = result.date;
 
@@ -62,7 +62,7 @@ export function parseSummary(result: ParseResult): string {
   } else if (date?.kind === "range") {
     parts.push(`${shortDate(date.start)}–${shortDate(date.end)}`);
   } else if (date?.kind === "recurring") {
-    parts.push(recurrenceLabel(date.rule));
+    parts.push(recurrenceLabel(date.rule, today));
   }
 
   if (result.time !== undefined) {

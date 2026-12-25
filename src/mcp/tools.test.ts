@@ -215,6 +215,7 @@ describe("guesses are passed on (2026-12-25)", () => {
     expect(previewSchedule(board, "3시 회의", today)).toMatch(/ · 추정: 오후로 해석함$/);
     expect(previewSchedule(board, "1월 3일 신년회", today)).toMatch(/ · 추정: 내년으로 해석함$/);
     expect(previewSchedule(board, "내일 오후 3시 회의", today)).not.toContain("추정");
+    expect(previewSchedule(board, "내일부터 매일 약 먹기", today)).toContain(" · 매일 (10/6부터) · ");
     expect((await addSchedule(store, board, "2월 30일 모임", today, () => "f1")).text).toBe("저장했습니다: 2월 30일 모임 · 10/5(월) · 미정 · 회사 · 일정 · 추정: 날짜 확인 id=f1");
   });
 });

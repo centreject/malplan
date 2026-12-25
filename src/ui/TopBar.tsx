@@ -34,7 +34,7 @@ export function TopBar({ today, nowMinutes, clearKey, onFocus, onSubmit, onSetti
 
   // Several items in one line open several cards: the preview says so instead of reading it as one.
   const pieces = text.trim() === "" ? [] : splitInput(text, today, nowMinutes);
-  const summary = pieces.length === 0 ? "" : pieces.length > 1 ? `일정 ${pieces.length}개` : parseSummary(parseKorean(text, today, nowMinutes));
+  const summary = pieces.length === 0 ? "" : pieces.length > 1 ? `일정 ${pieces.length}개` : parseSummary(parseKorean(text, today, nowMinutes), today);
 
   return (
     <header className="top-bar">

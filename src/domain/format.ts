@@ -49,9 +49,18 @@ export function shortDate(date: IsoDate): string {
   return `${month}/${day}`;
 }
 
-/** "매주 월·목", "3개월마다 10일", "격주 수 (12/28까지)". */
-export function recurrenceLabel(rule: Recurrence): string {
-  const until = rule.until === undefined ? "" : ` (${shortDate(rule.until)}까지)`;
+/** "12/28", or "2027/1/4" when it is not in the year of `beside`. */
+function dateBeside(date: IsoDate, beside: IsoDate): string {
+  const { year } = partsOf(date);
+
+  return year === partsOf(beside).year ? shortDate(date) : `${year}/${shortDate(date)}`;
+}
+
+/** "매주 월·목", "3개월마다 10일", "격주 수 (12/28까지)"; with `today`, also from when if it starts later: "매일 (10/6부터)". */
+export function recurrenceLabel(rule: Recurrence, today?: IsoDate): string {
+  const from = today !== undefined && rule.start > today ? [`${dateBeside(rule.start, today)}부터`] : [];
+  const to = rule.until === undefined ? [] : [`${dateBeside(rule.until, rule.start)}까지`];
+  const until = from.length + to.length === 0 ? "" : ` (${[...from, ...to].join(" ")})`;
   const n = rule.interval ?? 1;
   const every = (unit: string, plain: string) => (n > 1 ? `${n}${unit}마다` : plain);
 

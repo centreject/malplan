@@ -22,14 +22,14 @@ function day(date: IsoDate): string {
   return `${shortDate(date)}(${WEEKDAY_NAMES[weekdayOf(date)]})`;
 }
 
-function when(item: Item): string {
+function when(item: Item, today: IsoDate): string {
   switch (item.when.kind) {
     case "single":
       return day(item.when.date);
     case "range":
       return `${day(item.when.start)}–${day(item.when.end)}`;
     case "recurring":
-      return recurrenceLabel(item.when.rule);
+      return recurrenceLabel(item.when.rule, today);
     case "none":
       return "날짜 없음";
   }
@@ -40,8 +40,8 @@ function categoryName(categories: Category[], id: string): string {
 }
 
 /** One line an assistant can read back to the user: "회의 · 10/23(금) · 15:00 · 회사 · 장소 3층 · 일정". */
-export function describe(item: Item, categories: Category[]): string {
-  const parts = [item.title, when(item), timeLabel(item.time), categoryName(categories, item.categoryId)];
+export function describe(item: Item, categories: Category[], today: IsoDate): string {
+  const parts = [item.title, when(item, today), timeLabel(item.time), categoryName(categories, item.categoryId)];
 
   if (item.place !== undefined && item.place !== "") {
     parts.push(`장소 ${item.place}`);
@@ -75,7 +75,7 @@ export function findSchedule(board: Board, query: string, today: IsoDate): strin
 
   return results.length === 0
     ? `"${query}"에 맞는 일정이 없습니다.`
-    : results.map(({ item, date }) => `- ${describe(item, board.categories)}${date === undefined ? "" : ` (다음: ${day(date)})`} id=${item.id}`).join("\n");
+    : results.map(({ item, date }) => `- ${describe(item, board.categories, today)}${date === undefined ? "" : ` (다음: ${day(date)})`} id=${item.id}`).join("\n");
 }
 
 type ParsedSentence = { card: Card; problems: string[] };
@@ -105,7 +105,7 @@ export function previewSchedule(board: Board, sentence: string, today: IsoDate, 
   const { items, categories } = commitCards([{ id: "preview", card }], [], board.categories, () => "preview");
   const item = items[0];
 
-  return item === undefined ? "읽을 수 없는 문장입니다." : `저장하면: ${describe(item, categories)}${guesses(card)}`;
+  return item === undefined ? "읽을 수 없는 문장입니다." : `저장하면: ${describe(item, categories, today)}${guesses(card)}`;
 }
 
 export type Saved = { text: string; next: Board };
@@ -132,7 +132,7 @@ export async function addSchedule(
 
   await store.setMany(boardWrites(board, next));
 
-  return { text: item === undefined ? "저장했습니다." : `저장했습니다: ${describe(item, next.categories)}${guesses(card)} id=${id}`, next };
+  return { text: item === undefined ? "저장했습니다." : `저장했습니다: ${describe(item, next.categories, today)}${guesses(card)} id=${id}`, next };
 }
 
 /** Marks a task done; a repeating task needs the occurrence date. */
