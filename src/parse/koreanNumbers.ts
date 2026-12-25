@@ -35,6 +35,9 @@ const PERIOD = "(?:오전|오후|새벽|아침|낮|점심|저녁|밤)";
 
 const AFTER_CLOCK = "(?=$|[\\s\\d,.~\\-]|반|에|부터|까지|쯤|경(?![가-힣])|정각|" + SINO + "\\s*분)";
 
+/** What a counted span stands before: 이틀 뒤, 한 달 전, 두 주마다, 사흘에 한 번. Not "하루 전날" ("the day before"). */
+const AFTER_SPAN = "(?:뒤|후|전(?!날)|있다가|마다|에\\s*한\\s*번)";
+
 const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
   // 삼월 오일, 시월 십오일, 유월 3일: month words only when a day follows.
   [new RegExp(`(?<![가-힣])(${SINO}|유|시)월\\s*(?=(?:\\d{1,2}|${SINO})\\s*일)`, "g"), (_, month = "") => `${month === "유" ? 6 : month === "시" ? 10 : sinoValue(month)}월 `],
@@ -54,15 +57,14 @@ const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
     (_, hours = "") => `${NATIVE.get(hours) ?? 0}시간`,
   ],
   [new RegExp(`(?:(?<![가-힣])|(?<=시간))(${SINO})\\s*분(?=\\s*(?:뒤|후|있다가))`, "g"), (_, minutes = "") => `${sinoValue(minutes)}분`],
-  // 이틀 후, 보름 뒤, 일주일 후, 삼일 후, 한 달 뒤, 일 년 뒤.
-  // Not "하루 전날" ("the day before") nor compounds like "정월대보름 후에".
-  [/(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\s*(?:뒤|후|전(?!날)|있다가))/g, (word) => `${DAY_COUNT.get(word) ?? 0}일`],
-  [/(?<![가-힣])일주일(?=\s*(?:뒤|후|전(?!날)|있다가))/g, () => "1주"],
+  // 이틀 후, 보름 뒤, 일주일마다, 삼일 후, 한 달에 한 번, 일 년 뒤. Not compounds like "정월대보름 후에".
+  [new RegExp(`(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\\s*${AFTER_SPAN})`, "g"), (word) => `${DAY_COUNT.get(word) ?? 0}일`],
+  [new RegExp(`(?<![가-힣])일주일(?=\\s*${AFTER_SPAN})`, "g"), () => "1주"],
   // Native numbers count 년/개월/달/주 ("한 달 뒤", "두 개월 후"), never 일; sino numbers 년/개월/주/일 ("삼일 후", "일 년 뒤").
   // Separating them keeps "세일 후", "네일 후", "한일 전", and "이달 후" untouched; "이 일 후에" stays untouched too.
   [
     new RegExp(
-      `(?<![가-힣])(?:(${NATIVE_WORD})\\s*(년|개월|달|주)|(?:(${SINO})|(일)\\s+(?=년))(년|개월|주|일))(?=\\s*(?:(?:\\d+|${NATIVE_WORD}|${SINO})\\s*(?:년|개월|달|주|일)\\s*)*(?:뒤|후|전(?!날)|있다가))`,
+      `(?<![가-힣])(?:(${NATIVE_WORD})\\s*(년|개월|달|주)|(?:(${SINO})|(일)\\s+(?=년))(년|개월|주|일))(?=\\s*(?:(?:\\d+|${NATIVE_WORD}|${SINO})\\s*(?:년|개월|달|주|일)\\s*)*${AFTER_SPAN})`,
       "g",
     ),
     (_, native = "", nativeUnit = "", sino = "", one = "", sinoUnit = "") =>
@@ -72,4 +74,18 @@ const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
 
 export function normalizeNumbers(text: string): string {
   return RULES.reduce((current, [pattern, replace]) => current.replace(pattern, replace), text);
+}
+
+export type Amount = { days: number; months: number; minutes: number };
+
+/** "이틀", "한 달", "1시간 반", "2주" as amounts. The rules above read a number word before 뒤: "이틀 뒤" is "2일 뒤". */
+export function amountOf(text: string): Amount {
+  const digits = normalizeNumbers(`${text.replace(/반\s*시간/, "30분")} 뒤`);
+  const count = (unit: string) => Number(new RegExp(`(\\d+)\\s*(?:${unit})`).exec(digits)?.[1] ?? 0);
+
+  return {
+    days: count("일") + count("주") * 7,
+    months: count("개월|달"),
+    minutes: count("시간") * 60 + count("분") + (/시간\s*반/.test(digits) ? 30 : 0),
+  };
 }

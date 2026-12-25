@@ -1418,3 +1418,157 @@ describe("repeats and dates from the 2026-12-22 check", () => {
     expect(parseKorean("매월 말 정산", today).date).toBeUndefined();
   });
 });
+
+// 2026-10-05 is a Monday; November's Saturdays are 7, 14, 21 and 28.
+describe("dates that used to be read wrong without a word (2026-12-25)", () => {
+  test.each([
+    ["다음 달 셋째 주말 캠핑", "2026-11-21", "2026-11-22", "캠핑"],
+    ["1월 둘째 주말 스키", "2027-01-09", "2027-01-10", "스키"],
+    ["다음달 둘째 주 주말 모임", "2026-11-14", "2026-11-15", "모임"],
+    ["이번 달 마지막 주말 여행", "2026-10-31", "2026-11-01", "여행"],
+    ["다음 달 첫 주말에 이사", "2026-11-07", "2026-11-08", "이사"],
+    ["셋째 주말 청소", "2026-10-17", "2026-10-18", "청소"],
+    ["28~30일 출장", "2026-10-28", "2026-10-30", "출장"],
+    ["10월 28~30일 출장", "2026-10-28", "2026-10-30", "출장"],
+    ["12월 30-1월 2일 휴가", "2026-12-30", "2027-01-02", "휴가"],
+    ["수~금 교육", "2026-10-07", "2026-10-09", "교육"],
+    ["다음주 월~수 출장", "2026-10-12", "2026-10-14", "출장"],
+    ["이번 주 목요일~토요일 행사", "2026-10-08", "2026-10-10", "행사"],
+    ["금-월 여행", "2026-10-09", "2026-10-12", "여행"],
+    ["10월 12일(월)~14일(수) 출장", "2026-10-12", "2026-10-14", "출장"],
+    ["10/12(월) ~ 10/14(수) 출장", "2026-10-12", "2026-10-14", "출장"],
+  ])("%s", (text, start, end, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date: { kind: "range", start, end }, rest, flags: [] });
+  });
+
+  test("a weekend the month does not have is no date, to be checked", () => {
+    expect(parseKorean("2월 다섯째 주말 모임", today)).toEqual({ rest: "2월 다섯째 주말 모임", flags: ["checkDate"] });
+  });
+
+  test("2~3일 may be a length: read as days, to be checked", () => {
+    expect(parseKorean("2~3일 여행", today)).toMatchObject({ date: { kind: "range", start: "2026-11-02", end: "2026-11-03" }, flags: ["checkDate"] });
+    expect(parseKorean("공사 3~4일 걸림", today).date).toBeUndefined();
+    expect(parseKorean("10-20일 이내 회신", today).date).toBeUndefined();
+  });
+
+  test.each([
+    ["낼 3시 회의", "2026-10-06", "회의"],
+    ["낼 엄마랑 영화", "2026-10-06", "엄마랑 영화"],
+    ["담달 3일 월세", "2026-11-03", "월세"],
+    ["내일부터는 다이어트", "2026-10-06", "다이어트"],
+    ["내일부턴 다이어트", "2026-10-06", "다이어트"],
+    ["모레까지는 제출", "2026-10-07", "제출"],
+    ["다음주까지는 과제 제출", "2026-10-18", "과제 제출"],
+    ["낼부터 다이어트", "2026-10-06", "다이어트"],
+    ["과제는 낼까지 제출", "2026-10-06", "과제는 제출"],
+  ])("%s", (text, date, rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: single(date), rest });
+  });
+
+  test.each(["과제 낼 준비", "낼 돈 정리", "월 - 일정 정리", "두 번 확인"])("%s stays a title", (text) => {
+    expect(parseKorean(text, today)).toEqual({ rest: text, flags: [] });
+  });
+
+  test("정오 and 자정 with minutes before or after", () => {
+    expect(parseKorean("내일 정오 10분 전 집합", today)).toMatchObject({ date: single("2026-10-06"), time: { start: { hour: 11, minute: 50 } }, rest: "집합" });
+    expect(parseKorean("내일 자정 10분 전 알람", today)).toMatchObject({ date: single("2026-10-06"), time: { start: { hour: 23, minute: 50 } }, rest: "알람" });
+    expect(parseKorean("내일 자정 10분 후 알람", today)).toMatchObject({ date: single("2026-10-07"), time: { start: { hour: 0, minute: 10 } }, rest: "알람" });
+  });
+
+  test("점심때, 저녁때 are the slot alone", () => {
+    expect(parseKorean("내일 저녁때 장보기", today)).toEqual({ date: single("2026-10-06"), time: { kind: "slot", slot: "dinner" }, rest: "장보기", flags: [] });
+    expect(parseKorean("학교 갈 때 우산", today).rest).toBe("학교 갈 때 우산");
+  });
+
+  test("2~3일 뒤 is about then, to be checked", () => {
+    expect(parseKorean("2~3일 뒤 연락", today)).toEqual({ date: single("2026-10-08"), rest: "연락", flags: ["checkDate"] });
+  });
+
+  test.each(["내년 초 이사", "올해 안에 건강검진", "올해 안으로 정리", "내년 여름에 유럽", "평일 저녁 러닝", "3월에 여행", "1월부터 헬스 등록"])("%s is flagged", (text) => {
+    expect(parseKorean(text, today).flags).toEqual(["checkDate"]);
+  });
+
+  test("내년 초등학교 입학 is another word", () => {
+    expect(parseKorean("내년 초등학교 입학", today).flags).toEqual([]);
+  });
+});
+
+/** A repeat from today, unless `rule` says otherwise. */
+function repeatOf(rule: Record<string, string | number | number[] | undefined>) {
+  return { kind: "recurring", rule: { start: today, ...rule } };
+}
+
+describe("repeats: first and last day, intervals in words (2026-12-25)", () => {
+  test.each([
+    ["내일부터 매일 아침 7시 기상", { freq: "daily", start: "2026-10-06" }, "기상", []],
+    ["오늘부터 매일 운동", { freq: "daily" }, "운동", []],
+    ["다음 주부터 매일 운동", { freq: "daily", start: "2026-10-12" }, "운동", []],
+    ["11월부터 매주 월요일 영어", { freq: "weekly", weekdays: [1], start: "2026-11-01" }, "영어", []],
+    ["10월부터 매주 월요일 영어", { freq: "weekly", weekdays: [1] }, "영어", []],
+    ["다음 달부터 매달 25일 카드값", { freq: "monthly", day: 25, start: "2026-11-01" }, "카드값", []],
+    ["1월 4일부터 1월 31일까지 매일 운동", { freq: "daily", start: "2027-01-04", until: "2027-01-31" }, "운동", ["rolledToNextYear"]],
+    ["10월 1일부터 매일 약 먹기", { freq: "daily", start: "2026-10-01" }, "약 먹기", []],
+    ["11월부터 12월까지 매주 화요일 요가", { freq: "weekly", weekdays: [2], start: "2026-11-01", until: "2026-12-31" }, "요가", []],
+    ["매일 운동 금요일까지", { freq: "daily", until: "2026-10-09" }, "운동", []],
+    ["매일 운동 이번 달 말까지", { freq: "daily", until: "2026-10-31" }, "운동", []],
+    ["다음 주 월요일부터 금요일까지 매일 특강", { freq: "daily", start: "2026-10-12", until: "2026-10-16" }, "특강", []],
+    ["올해까지 매달 1일 적금", { freq: "monthly", day: 1, until: "2026-12-31" }, "적금", []],
+    ["연말까지 매일 영어 단어", { freq: "daily", until: "2026-12-31" }, "영어 단어", []],
+    ["매주 금요일까지 보고서", { freq: "weekly", weekdays: [5] }, "보고서", []],
+    ["서울부터 부산까지 매일 운전", { freq: "daily" }, "서울부터 부산까지 운전", []],
+    ["매주 월~금 9시 출근", { freq: "weekly", weekdays: [1, 2, 3, 4, 5] }, "출근", []],
+    ["매주 금요일-일요일 알바", { freq: "weekly", weekdays: [5, 6, 0] }, "알바", []],
+    ["이틀마다 화분 물주기", { freq: "daily", interval: 2 }, "화분 물주기", []],
+    ["3일에 한 번 청소", { freq: "daily", interval: 3 }, "청소", []],
+    ["하루에 한 번 약 먹기", { freq: "daily" }, "약 먹기", []],
+    ["2주에 한 번 대청소", { freq: "weekly", weekdays: [1], interval: 2 }, "대청소", []],
+    ["2주에 한 번 금요일 회식", { freq: "weekly", weekdays: [5], interval: 2 }, "회식", []],
+    ["일주일에 한번 빨래", { freq: "weekly", weekdays: [1] }, "빨래", []],
+    ["한 달에 한 번 미용실", { freq: "monthly", day: 5 }, "미용실", []],
+    ["두 달마다 필터 교체", { freq: "monthly", day: 5, interval: 2 }, "필터 교체", []],
+    ["이틀에 한 번씩 화분", { freq: "daily", interval: 2 }, "화분", []],
+    ["격주로 대청소", { freq: "weekly", weekdays: [1], interval: 2 }, "대청소", []],
+    ["내일부터 3일 동안 매일 약 먹기", { freq: "daily", start: "2026-10-06", until: "2026-10-08" }, "약 먹기", []],
+    ["한 달간 매일 만 보 걷기", { freq: "daily", until: "2026-11-04" }, "만 보 걷기", []],
+    ["매주 월요일 2시간 동안 강의", { freq: "weekly", weekdays: [1] }, "2시간 동안 강의", []],
+    ["새해부터 매일 운동", { freq: "daily", start: "2027-01-01" }, "운동", []],
+    ["하루 한 번 약", { freq: "daily" }, "약", []],
+    ["매주 주말마다 등산", { freq: "weekly", weekdays: [6, 0] }, "등산", []],
+    ["반기마다 점검", { freq: "monthly", day: 5, interval: 6 }, "점검", []],
+    ["매주 월요일부터 수요일까지 수업", { freq: "weekly", weekdays: [1, 2, 3] }, "수업", []],
+    ["분기마다 보고", { freq: "monthly", day: 5, interval: 3 }, "보고", []],
+    ["2년마다 건강검진", { freq: "yearly", month: 10, day: 5, interval: 2 }, "건강검진", []],
+    ["매년 크리스마스 파티", { freq: "yearly", month: 12, day: 25 }, "파티", []],
+    ["매년 추석 성묘", { freq: "lunarYearly", month: 8, day: 15 }, "성묘", []],
+    ["어버이날마다 용돈", { freq: "yearly", month: 5, day: 8 }, "용돈", []],
+  ])("%s", (text, rule, rest, flags) => {
+    expect(parseKorean(text, today)).toMatchObject({ date: repeatOf(rule), rest, flags });
+  });
+
+  test("매달 1일부터 5일까지 is five days each month, not a repeat that ends on the 5th", () => {
+    const result = parseKorean("매달 1일부터 5일까지 신청", today);
+
+    expect(result).toEqual({ date: repeatOf({ freq: "monthly", day: 1 }), rest: "5일까지 신청", flags: ["checkDate"] });
+  });
+
+  test("clock times beside a repeat stay the time", () => {
+    expect(parseKorean("매일 9시부터 6시까지 근무", today)).toEqual({
+      date: repeatOf({ freq: "daily" }),
+      time: { kind: "exact", start: { hour: 9, minute: 0 }, end: { hour: 18, minute: 0 } },
+      rest: "근무",
+      flags: [],
+    });
+  });
+
+  test.each(["일주일에 두 번 운동", "하루에 세 번 약", "하루 두 번 약", "주 3회 운동"])("%s: how often, not when: no date, only a flag", (text) => {
+    expect(parseKorean(text, today)).toEqual({ rest: text, flags: ["checkDate"] });
+  });
+
+  test("3회 after a date counts showings, not how often in a day", () => {
+    expect(parseKorean("10월 9일 3회 공연", today)).toEqual({ date: single("2026-10-09"), rest: "3회 공연", flags: [] });
+  });
+
+  test("이번 주에 두 번 운동 is still this week", () => {
+    expect(parseKorean("이번 주에 두 번 운동", today)).toMatchObject({ date: { kind: "range", start: "2026-10-05" }, rest: "두 번 운동" });
+  });
+});

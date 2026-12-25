@@ -1,6 +1,6 @@
 // "말로 고치기": a short Korean request ("3시로 바꿔", "하루 미뤄", "장소는 강남역으로") applied to an item's card.
 // Dates and times are computed here, as everywhere; the result goes to the edit screen before anything is saved.
-import { normalizeNumbers } from "../parse/koreanNumbers";
+import { amountOf } from "../parse/koreanNumbers";
 import { parseKorean } from "../parse/parseKorean";
 import { clockText, type Card, type CardKind } from "./card";
 import { addDays, addMonths, dayNumber, partsOf, type IsoDate } from "./date";
@@ -63,7 +63,7 @@ export function applyEditCommand(
   let shifted = false;
 
   for (const [phrase, named, amount = named ?? "", verb = ""] of text.matchAll(SHIFT)) {
-    const { days, months, minutes } = shiftOf(amount);
+    const { days, months, minutes } = amountOf(amount.replace("다음", "한"));
     const sign = /당|앞|일찍/.test(verb) ? -1 : 1;
 
     if (minutes === 0) {
@@ -193,20 +193,6 @@ function takeField(text: string, pattern: RegExp, apply: (value: string) => void
   apply(value);
 
   return text.replace(match[0], " ");
-}
-
-type Shift = { days: number; months: number; minutes: number };
-
-/** "이틀", "한 달", "1시간 반", "다음 주" as amounts. The parser's number words are read before 뒤: "이틀 뒤" is "2일 뒤". */
-function shiftOf(amount: string): Shift {
-  const text = normalizeNumbers(`${amount.replace("다음", "한").replace(/반\s*시간/, "30분")} 뒤`);
-  const count = (unit: string) => Number(new RegExp(`(\\d+)\\s*(?:${unit})`).exec(text)?.[1] ?? 0);
-
-  return {
-    days: count("일") + count("주") * 7,
-    months: count("개월|달"),
-    minutes: count("시간") * 60 + count("분") + (/시간\s*반/.test(text) ? 30 : 0),
-  };
 }
 
 function minutesOf(clock: string): number {
