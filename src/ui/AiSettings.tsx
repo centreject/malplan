@@ -156,7 +156,6 @@ function LocalModel() {
   );
 }
 
-/** What is stored now, so the user can see their input took. Only the key's end is shown. */
 /** The server an address points at; text that is not a URL yet compares as itself. */
 function hostOf(address: string): string {
   try {
@@ -166,6 +165,7 @@ function hostOf(address: string): string {
   }
 }
 
+/** What is stored now, so the user can see their input took. Only the key's end is shown. */
 function savedSummary({ provider, apiKey, model, baseUrl }: LlmSettings): string {
   const key = apiKey === "" ? "키 없음" : apiKey.length > 8 ? `키 ••••${apiKey.slice(-4)}` : "키 입력됨";
 

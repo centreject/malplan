@@ -444,12 +444,12 @@ export function MonthPane(props: MonthPaneProps) {
   );
 }
 
-/** A tab takes its first category's colour; 전체 stays neutral. */
 /** The grid's days in rows of seven. */
 function weeksOf(cells: IsoDate[]): IsoDate[][] {
   return Array.from({ length: Math.ceil(cells.length / 7) }, (_, index) => cells.slice(index * 7, index * 7 + 7));
 }
 
+/** A tab takes its own colour, else its first category's; 전체 stays neutral. */
 function tabClass(tab: CalendarTab | undefined, categories: Category[]): string {
   if (tab?.colorSlot !== undefined) {
     return `cat-${tab.colorSlot}`;

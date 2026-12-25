@@ -1753,10 +1753,10 @@ function takeWholeWeek(scanner: Scanner, today: IsoDate): ParsedDate | undefined
   return { kind: "range", start: monday, end: addDays(monday, 6) };
 }
 
-/** Bare "15일": this month's, or the next month that has it. "3일간", "1일 1식", "30일 내로" are not dates. */
 /** Words after "N일" that make it a length of time. */
 const DURATION_NOUN = "동안|간|이내|내로|내에|연속|째|마다|전|후|뒤|챌린지|무료|체험|무이자|할부|격리|코스|과정|완성|프로그램|이용권|패스|단식|다이어트|분량|치";
 
+/** Bare "15일": this month's, or the next month that has it. "3일간", "1일 1식", "30일 내로" are not dates. */
 function takeDayOfMonth(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
   const match = scanner.take(
     // "2박 3일", "30일 챌린지", "7일 무료체험", "3~4일 걸림" are lengths, not days of the month.
