@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.38 (2026-12-31)
+
+- Reminders are on from the start. They were off until someone opened the setting, and nothing said so. Anyone who never touched the setting gets reminders after this update; one that was turned off stays off (마이페이지 → 알림).
+- hono, a dependency of the MCP SDK, is updated past its known advisory. It is not part of the installed app.
+
 ## 0.2.37 (2026-12-25)
 
 - Reminders missed while the app was off or the PC slept come once it is back: for a set time until it starts, for 아침, 점심, 저녁 and 밤 while they last. After a start they wait for the first Google Drive round, so an item moved or finished on another PC does not ring.

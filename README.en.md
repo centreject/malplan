@@ -9,7 +9,7 @@
   <a href="https://github.com/centreject/malplan/releases/tag/v0.1.0"><img src="https://img.shields.io/github/v/tag/centreject/malplan?label=version&color=25c4c8" alt="version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f5b54a" alt="MIT"></a>
   <a href="https://github.com/centreject/malplan/actions/workflows/ci.yml"><img src="https://github.com/centreject/malplan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-471%20passing-brightgreen" alt="471 tests">
+  <img src="https://img.shields.io/badge/tests-1210%20passing-brightgreen" alt="1,210 tests">
   <img src="https://img.shields.io/badge/AI-local%20(llama.cpp)-3b6ff5" alt="local AI">
   <img src="https://img.shields.io/badge/MCP-Claude%20%C2%B7%20Gemini%20%C2%B7%20Codex-8b5cf6" alt="MCP">
 </p>
@@ -22,7 +22,7 @@ Type a schedule in one Korean sentence, check the card it fills in, and see it i
 
 malplan is a Windows desktop app for appointments and to-dos. Dates and times are read by code, never guessed by a model; a small AI model that runs on your PC only tidies the title, category and place. Nothing is saved until you confirm it.
 
-**Status: v0.2.37 (beta).** Windows 10/11 x64, Korean interface only. The installer is not code-signed yet; the app updates itself from Releases.
+**Status: v0.2.38 (beta).** Windows 10/11 x64, Korean interface only. The installer is not code-signed yet; the app updates itself from Releases.
 
 <p align="center">
   <img src="docs/assets/main.png" width="860" alt="Today, this week and this month on one screen">
@@ -67,8 +67,8 @@ flowchart LR
 
 | Part | What decides it |
 |---|---|
-| Date, time, repeat | A rule-based Korean parser ([`src/parse`](src/parse)), measured on 1,182 public test phrases: 86.7% of schedule expressions correct |
-| Title, kind, category, place | The local model (or an API), checked against the rules: about 90% of fields correct on 90 held-out sentences |
+| Date, time, repeat | A rule-based Korean parser ([`src/parse`](src/parse)), measured on 1,182 public test phrases: 87.8% of schedule expressions correct |
+| Title, kind, category, place | The local model (or an API), checked against the rules: about 98% of fields correct on 90 held-out sentences |
 | Saving | You, on the confirm screen |
 
 The model only starts when you focus the input, and stops after 10 minutes idle. What you type stays on your PC unless you choose an API provider or connect Google Drive.
