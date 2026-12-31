@@ -4,7 +4,7 @@
 import { addDays, addMonths, dayNumber, daysInMonth, makeDate, partsOf, weekdayOf, type IsoDate, type Weekday } from "../domain/date";
 import { lunarOnYear, lunarToSolar } from "../domain/holidays";
 import { nextLunarDate, type Recurrence } from "../domain/recurrence";
-import { amountOf, normalizeNumbers } from "./koreanNumbers";
+import { PERIOD, WITHIN, amountOf, normalizeNumbers } from "./koreanNumbers";
 
 export type Slot = "morning" | "lunch" | "dinner" | "night";
 
@@ -30,7 +30,7 @@ export type Flag = "rolledToNextYear" | "assumedPm" | "checkDate" | "nextDayMidn
 // one day: "다음 달 초", "월초", "중순", "연말", "내년 여름" ("연말정산" and "이번 달 초대장" are other words). "금토일"
 // alone may be one long weekend or a repeat, "평일" any of five days, "3월에" any in the month.
 const UNREAD_DATE =
-  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|[은는이가에도의](?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))|(?<![가-힣])(?=[월화수목금토일]{3})월?화?수?목?금?토?일?(?:요일)?(?![가-힣])|(?<![가-힣])(?:올해|금년|내년|내후년|후년)\s*(?:안|초|말|중|상반기|하반기|봄|여름|가을|겨울)(?=$|[^가-힣]|[에까으])|(?<![가-힣])평일(?=$|[^가-힣]|에)|(?<!\d)\d{1,2}\s*월(?:부터|까지|에|중에)(?![가-힣])/;
+  /(?<![가-힣])(?:그날|전날|당일|이튿날|영업일|이맘때)|째\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d가-힣])\d{1,2}\s*일(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])(?:오늘|내일|모레|글피|어제|그제)(?=$|[\s,.!?]|(?:[은는이가에도의나과와랑]|이나|이랑|하고|부터|까지)(?![가-힣]))|(?<![가-힣])(?:이번|다음|지난|저번)\s*주(?![가-힣])|[달월]\s*(?:초순|상순|중순|하순|초)(?=$|[^가-힣]|[에까부쯤경도의은는])|(?<![가-힣])(?:초순|상순|중순|하순|연초|연말(?!정산))|(?<![가-힣])(?=[월화수목금토일]{3})월?화?수?목?금?토?일?(?:요일)?(?![가-힣])|(?<![가-힣])(?:올해|금년|내년|내후년|후년)\s*(?:안|초|말|중|상반기|하반기|봄|여름|가을|겨울)(?=$|[^가-힣]|[에까으])|(?<![가-힣])평일(?=$|[^가-힣]|에)|(?:(?<![가-힣])(?:일주일|보름|[한두세네]\s*[주달])|\d\s*(?:주|개월|달))\s*(?:이내|내에|내로)|(?<!\d)\d{1,2}\s*월(?:부터|까지|에|중에)(?![가-힣])/;
 
 /** A repeat word the recurrence rules could not read ("매달 영업일", "일주일에 두 번", "주 3회"): better no date than a one-off one. */
 const UNREAD_REPEAT =
@@ -118,6 +118,41 @@ const WEEKDAY_NOTE = /(\d\s*일|\/\s*\d{1,2}|\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?)\s
 /** "10. 12.(월)" in notices: with its weekday, a month and a day rather than a number. */
 const DOTTED_DATE = /(?<![\d.]\s*)(\d{1,2})\.\s*(\d{1,2})\.?\s*\([월화수목금토일](?:요일)?\)/g;
 
+const CLOCK_WORDS = `(?:${PERIOD}\\s*)?(?:\\d{1,2}\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?|\\d{1,2}:\\d{2}|정오|자정)`;
+
+const DAY_WORDS = "(?:(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일|\\d{1,2}/\\d{1,2}|[일월화수목금토]요일|오늘|내일|모레|글피)";
+
+/** "3시에서 5시로", "화요일에서 목요일로": a change, where only what follows counts. */
+const CHANGED_FROM = new RegExp([CLOCK_WORDS, DAY_WORDS].map((one) => `(?<![가-힣\\d])${one}\\s*에서\\s*(?=${one}\\s*(?:으로|로)(?![가-힣]))`).join("|"), "g");
+
+const FROM_TO = new RegExp(
+  `(?<=${CLOCK_WORDS}|${DAY_WORDS})\\s*(?:에서|부터)\\s*((?:(?:이번|다음|다다음|주|달|\\d{1,4}\\s*[년월])\\s*)*(?:${CLOCK_WORDS}|${DAY_WORDS}))\\s*(?:까지|사이에?)(?![가-힣])`,
+  "g",
+);
+
+/** "3시에서 5시까지", "20일부터 25일 사이에": as 부터 … 까지. Not "서울에서 부산까지". */
+function spellFromTo(text: string): string {
+  return text.replace(CHANGED_FROM, "").replace(FROM_TO, "부터 $1까지");
+}
+
+/** What a cut leaves: an en space. \s takes it for any other, so the rules read on, and it marks where a particle may be left. */
+const CUT = "\u2002";
+
+/** Right after a cut, the rest of its phrase: on it ("오늘은", "3시쯤에", "금요일날"), or as the next word ("오늘 안에", "3시 정도"). */
+const LEFTOVER = new RegExp(
+  `(?:~\\s*)?${CUT}(?:~|\\s+(?:(?:쯤|정도|사이|이내)에?|경(?!\\s*씨)|중(?:에|으로)?|안(?:에|으로)|내(?:에|로)|~)|[은는이가도의날]|(?:쯤|경|정도|중|안|이내|내|사이)?(?:에|에는|에도|엔|으로|로|까지|까지는|까진|부터|부터는|부턴)?)(?=[\\s,.!?]|$)`,
+  "g",
+);
+
+/** The title: the text without what its dates and times left behind. */
+function tidy(text: string): string {
+  return text
+    .replace(LEFTOVER, " ")
+    .replace(/(^|\s)(에|에는|에도|엔|쯤|부터|부터는|부턴|까지|까지는|까진|는)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Mutable cursor over the text: each successful match is cut out of `rest`. */
 class Scanner {
   rest: string;
@@ -160,7 +195,7 @@ class Scanner {
   }
 
   /** Like take, but only directly after the last cut. */
-  takeAfter(pattern: RegExp): RegExpExecArray | undefined {
+  takeAfter(pattern: RegExp, accept: (match: RegExpExecArray) => boolean = () => true): RegExpExecArray | undefined {
     if (this.lastCut < 0) {
       return undefined;
     }
@@ -171,7 +206,7 @@ class Scanner {
 
     const match = sticky.exec(this.rest);
 
-    if (match === null) {
+    if (match === null || !accept(match)) {
       return undefined;
     }
 
@@ -181,7 +216,7 @@ class Scanner {
   }
 
   cut(index: number, length: number): void {
-    this.rest = `${this.rest.slice(0, index)} ${this.rest.slice(index + length)}`;
+    this.rest = `${this.rest.slice(0, index)}${CUT}${this.rest.slice(index + length)}`;
     this.lastCut = index;
   }
 }
@@ -189,7 +224,7 @@ class Scanner {
 /** `nowMinutes`: minutes after midnight now, for "10분 후"; without it such phrases are left in the title. */
 export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): ParseResult {
   const corrected = spoken(text, today, nowMinutes);
-  const scanner = new Scanner(normalizeNumbers(corrected.text));
+  const scanner = new Scanner(spellFromTo(normalizeNumbers(corrected.text)));
   const flags: Flag[] = [];
   const recurrence = takeRecurrence(scanner, today, flags);
   const unreadRepeat = recurrence === undefined && UNREAD_REPEAT.test(scanner.rest);
@@ -239,11 +274,7 @@ export function parseKorean(text: string, today: IsoDate, nowMinutes?: number): 
     }
   }
 
-  const rest = scanner.rest
-    // Particles and suffixes left when a date/time was cut: "토요일엔", "금요일날", "3시쯤", "3시경", "내일부터는".
-    .replace(/(^|\s)(에|에는|에도|엔|날|쯤|경|부터|부터는|부턴|까지|까지는|까진|는)(?=\s|$)/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const rest = tidy(scanner.rest);
 
   if (UNREAD_DATE.test(rest) && !flags.includes("checkDate")) {
     flags.push("checkDate");
@@ -364,7 +395,7 @@ type Spoken = { text: string; inheritedDate?: ParsedDate };
 /** Explicit date in `text` before any midnight / "0시 N분 전" time-based day shift. */
 function parseExplicitDate(text: string, today: IsoDate, nowMinutes: number | undefined): ParsedDate | undefined {
   const resolved = spoken(text, today, nowMinutes);
-  const scanner = new Scanner(normalizeNumbers(resolved.text));
+  const scanner = new Scanner(spellFromTo(normalizeNumbers(resolved.text)));
   const recurrence = takeRecurrence(scanner, today, []);
 
   if (recurrence !== undefined) {
@@ -475,13 +506,21 @@ function takeBounds(scanner: Scanner, rule: Recurrence, today: IsoDate, flags: F
 
   scanner.rest = read + rest;
 
-  const length = scanner.take(/(?<![가-힣\d])(하루|이틀|사흘|나흘|닷새|엿새|열흘|보름|일주일|(?:\d{1,3}|한|두|세|네|다섯|여섯)\s*(?:일|주|개월|달))\s*(?:간|동안)(?![가-힣])/);
+  const length = scanner.take(new RegExp(`(?<![가-힣\\d])(${LENGTH}|\\d{1,3}\\s*일)\\s*(?:간|동안)(?![가-힣])`));
 
   if (length !== undefined && rule.until === undefined) {
-    const { days, months } = amountOf(length[1] ?? "");
-
-    rule.until = addDays(addMonths(rule.start, months), days - 1);
+    rule.until = lastOf(rule.start, length[1] ?? "");
   }
+}
+
+/** A length of time no day of the month can be taken for: 일주일, 이틀, 2주, 한 달. */
+const LENGTH = "(?:하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름|일주일|(?:\\d{1,3}|한|두|세|네|다섯|여섯)\\s*(?:주|개월|달))";
+
+/** The last day of `length` ("3일", "일주일", "한 달") counted from `start`, which is its first. */
+function lastOf(start: IsoDate, length: string): IsoDate {
+  const { days, months } = amountOf(length);
+
+  return addDays(addMonths(start, months), Math.max(days - 1, months > 0 ? -1 : 0));
 }
 
 type BoundDay = { day: IsoDate; rest: string };
@@ -710,10 +749,14 @@ function takeDate(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate |
     }
 
     const start = shiftedDate(scanner, date.date);
-    // "10월 20일부터 3일간": a start and a length.
-    const length = scanner.takeAfter(/\s*부터\s*(\d{1,3})\s*일\s*(?:간|동안)/);
 
-    return length === undefined ? { kind: "single", date: start } : { kind: "range", start, end: addDays(start, Math.max(Number(length[1]) - 1, 0)) };
+    // "10월 20일부터 3일간", "내일부터 일주일", "20일 2박 3일": a start and a length. "내일부터 20일" may be the 20th.
+    const length =
+      scanner.takeAfter(/\s*(?:부터\s*)?\d{1,2}\s*박\s*(\d{1,2}\s*일)(?![가-힣])/) ??
+      scanner.takeAfter(new RegExp(`\\s*부터\\s*(\\d{1,3}\\s*일(?=\\s*(?:간|동안))|${LENGTH})\\s*(?:간|동안)?(?![가-힣])`)) ??
+      scanner.takeAfter(/\s*부터\s*(\d{1,2}일)(?!\s*(?:까지|[~-]))(?![가-힣])/, (m) => Number.parseInt(m[1] ?? "", 10) <= partsOf(start).day);
+
+    return length === undefined ? { kind: "single", date: start } : { kind: "range", start, end: lastOf(start, length[1] ?? "") };
   }
 
   return undefined;
@@ -744,14 +787,21 @@ function shiftedDate(scanner: Scanner, date: IsoDate): IsoDate {
  * A time range ("3시부터 5시까지") is left alone.
  */
 function takeDateRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
-  const match = /^(.*?)\s*부터\s*(.+?)\s*까지/.exec(scanner.rest);
+  // The first may be a time span: "3시부터 5시까지 월요일부터 수요일까지".
+  for (const match of scanner.rest.matchAll(/\s*부터\s*(.+?)\s*까지/g)) {
+    const range = dateRangeAt(scanner, match, today, flags);
 
-  if (match === null) {
-    return undefined;
+    if (range !== undefined) {
+      return range;
+    }
   }
 
-  const leftText = match[1] ?? "";
-  const rightText = match[2] ?? "";
+  return undefined;
+}
+
+function dateRangeAt(scanner: Scanner, match: RegExpExecArray, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  const leftText = scanner.rest.slice(0, match.index);
+  const rightText = match[1] ?? "";
 
   // Let takeLunarDate parse lunar ranges ("음력 3월 5일부터 7일까지", "음력 2026년 1월 5일부터 2026년 3월 7일까지")
   // so the end date is read as lunar, not solar.
@@ -793,14 +843,14 @@ function takeDateRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedD
   }
 
   flags.push(...startFlags);
-  scanner.rest = `${left.rest} ${scanner.rest.slice(match[0].length)}`;
+  scanner.rest = `${left.rest}${CUT}${scanner.rest.slice(match.index + match[0].length)}`;
 
   return { kind: "range", start: start.date, end: end.date };
 }
 
 /** A word ends here: end, space, punctuation, or a particle that itself ends. "내일신문", "오늘의집" do not. */
 // Time words may follow with no space: "오늘저녁", "내일아침 9시", "내일3시".
-const WORD_END = "(?=$|[\\s\\d,.!?~·()\\-]|아침|점심|저녁|밤|새벽|오전|오후|낮|(?:은|는|이|가|에|에는|에도|엔|까지|까지는|까진|부터|부터는|부턴|도|로|의|쯤|경|중|안에|날)(?=$|[\\s,.!?~]))";
+const WORD_END = `(?=$|[\\s\\d,.!?~·()\\-]|${PERIOD}|(?:은|는|이|가|에|에는|에도|엔|까지|까지는|까진|부터|부터는|부턴|도|로|의|쯤|경|중|안에|날)(?=$|[\\s,.!?~]))`;
 
 const RELATIVE_DAY = new Map([
   ["그그글피", 5], ["그글피", 4], ["글피", 3], ["내일모레", 2], ["낼모레", 2], ["모레", 2], ["명후일", 2], ["익익일", 2],
@@ -877,6 +927,14 @@ function weekOffset(prefix: string | undefined): number {
   return WEEK_OFFSET.get(prefix ?? "이번") ?? 0;
 }
 
+/**
+ * Whether a day of this week that has passed means the next one: "이번 주 월요일" said on a Sunday (the week about to
+ * start) and "오는 주 월요일". On other days "이번 주 월요일" is the Monday that was.
+ */
+function comesAgain(prefix: string | undefined, date: IsoDate, today: IsoDate): boolean {
+  return weekOffset(prefix) === 0 && dayNumber(date) < dayNumber(today) && (weekdayOf(today) === 0 || prefix === "오는");
+}
+
 const NTH = "(첫|둘|두|셋|세|넷|네|다섯|마지막)\\s*(?:째|번\\s*째)?";
 
 const NTH_VALUE = new Map([["첫", 1], ["둘", 2], ["두", 2], ["셋", 3], ["세", 3], ["넷", 4], ["네", 4], ["다섯", 5], ["마지막", -1]]);
@@ -913,6 +971,7 @@ const DATE_RULES: DateRule[] = [
   takeWeekRun,
   takeWeekday,
   takeWholeWeek,
+  takeDeadline,
   takeDayOfMonth,
 ];
 
@@ -1005,13 +1064,15 @@ function takeWeeksAheadWeekday(scanner: Scanner, today: IsoDate): ParsedDate | u
   return { kind: "single", date: addDays(mondayOf(today, Number(match[1])), (weekday + 6) % 7) };
 }
 
-/** 3일 뒤, 2주 3일 후, 1년 2개월 뒤, 하루 전 (number words were turned into digits first); 2~3일 뒤 as the later one. */
+/** 3일 뒤, 2주 3일 후, 1년 2개월 뒤, 하루 전, 3일 안에 (number words were turned into digits first); 2~3일 뒤 as the later one. */
 function takeOffset(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   // "하루 전날" is "the day before", not an offset from today.
   // Not "10월 9일 전" (a date) nor "…에서 2일 뒤" (a shift of another date).
   // "N일 전" alone is not counted back from today: "회의 3일 전", "7일 전 알림" mean before some event.
   const match = scanner.take(
-    /(?:((?:오늘|지금)\s*(?:으로|로)?\s*부터)\s*|(?<![\d월]\s*|(?:에서|로부터)\s*))(\d{1,2}\s*[~-]\s*)?((?:\d{1,3}\s*(?:년|개월|달|주|일)\s*)+)(뒤|후|전|있다가)(?:(?![가-힣])|(?=에|까지|부터|쯤|엔))/,
+    new RegExp(
+      `(?:((?:오늘|지금)\\s*(?:으로|로)?\\s*부터)\\s*|(?<!월\\s*|\\d|(?<!:\\d)\\d\\s+|(?:에서|로부터)\\s*))(\\d{1,2}\\s*[~-]\\s*)?((?:\\d{1,3}\\s*(?:년|개월|달|주|일)\\s*)+)(뒤|후|전|있다가|${WITHIN})(?:(?![가-힣])|(?=에|까지|부터|쯤|엔|${PERIOD}|정오|자정))`,
+    ),
     (m) => m[4] !== "전" || m[1] !== undefined,
   );
 
@@ -1100,7 +1161,9 @@ function takeMonthDayRange(scanner: Scanner, today: IsoDate, flags: Flag[]): Par
 
       const end = endYear !== undefined
         ? makeDate(endYear, Number(endMonth), Number(m[8]))
-        : resolveRangeEnd(start.date, endMonthText, Number(m[8]));
+        : endMonthText === undefined && isLength(m[0], Number(m[4]), Number(m[8]))
+          ? addDays(start.date, Number(m[8]) - 1)
+          : resolveRangeEnd(start.date, endMonthText, Number(m[8]));
 
       if (end === undefined) {
         impossibleRange = true;
@@ -1155,7 +1218,12 @@ function takeDayRange(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDa
 
   const start = upcomingDay(Number(match[1]), today);
 
-  return { kind: "range", start, end: upcomingDay(Number(match[2]), start) };
+  return { kind: "range", start, end: isLength(match[0], Number(match[1]), Number(match[2])) ? addDays(start, Number(match[2]) - 1) : upcomingDay(Number(match[2]), start) };
+}
+
+/** "20일부터 5일 휴가" is five days; "20일부터 5일까지", "28일~3일" and "20일부터 25일" end on that day. */
+function isLength(text: string, startDay: number, endDay: number): boolean {
+  return endDay < startDay && text.includes("부터") && !text.includes("까지");
 }
 
 /** 지난 15일, 지난 5월 3일, 지난 크리스마스: the latest one before today. "지난 3일간" is a length and is left alone. */
@@ -1700,8 +1768,7 @@ function takeWeekRun(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDat
   const start = addDays(monday, ((days[0] ?? 0) + 6) % 7);
   const end = addDays(start, days.length - 1);
 
-  // As for one weekday: "이번주 월화" said on Friday is the coming one.
-  return weekOffset(match[1]) === 0 && dayNumber(end) < dayNumber(today)
+  return comesAgain(match[1], end, today)
     ? { kind: "range", start: addDays(start, 7), end: addDays(end, 7) }
     : { kind: "range", start, end };
 }
@@ -1733,21 +1800,25 @@ function takeWeekday(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
 
   const date = addDays(mondayOf(today, weekOffset(prefix)), (weekday + 6) % 7);
 
-  // On a Sunday, "이번주 토요일" means the coming one, not yesterday.
-  return { kind: "single", date: weekOffset(prefix) === 0 && dayNumber(date) < dayNumber(today) ? addDays(date, 7) : date };
+  return { kind: "single", date: comesAgain(prefix, date, today) ? addDays(date, 7) : date };
 }
 
 /**
  * 다음주, 이번 주에, 지난주: the whole Monday-Sunday week. "다음주까지" is a deadline (its Sunday), "다음주부터" a start
  * (its Monday). "금주" alone is left out: it also means not drinking.
  */
-function takeWholeWeek(scanner: Scanner, today: IsoDate): ParsedDate | undefined {
+function takeWholeWeek(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
   const match = scanner.take(
     new RegExp(`(?<![가-힣])(?:(이번|다음|다다음|다음다음|다다다음|다다담|저번|지난|지지난|지지지난|저저번|저저저번)\\s*주|(내|익|담|다담|전전|전전전)주)(까지|부터)?${WORD_END}`),
   );
 
   if (match === undefined) {
     return undefined;
+  }
+
+  // "다음 주 월, 수 수업" is two days of it, which no one item can be.
+  if (scanner.followedBy(/\s*[월화수목금토일](?:\s*[,·]\s*|\s+)[월화수목금토일](?![가-힣])/)) {
+    flags.push("checkDate");
   }
 
   const monday = mondayOf(today, weekOffset(match[1] ?? match[2]));
@@ -1757,6 +1828,33 @@ function takeWholeWeek(scanner: Scanner, today: IsoDate): ParsedDate | undefined
   }
 
   return { kind: "range", start: monday, end: addDays(monday, 6) };
+}
+
+/**
+ * 이번 달까지, 12월까지, 연말까지: due by its last day, as "다음주까지" is by its Sunday. "올해 안에" is any day until then:
+ * the last one, to be checked.
+ */
+function takeDeadline(scanner: Scanner, today: IsoDate, flags: Flag[]): ParsedDate | undefined {
+  let last: IsoDate | undefined;
+
+  const match = scanner.take(
+    new RegExp(`(?<span>(?<!음력\\s*)(?:(?:${YEAR_PREFIX})?(?<!\\d)\\d{1,2}월|(?<![가-힣])(?:${MONTH_PREFIX}|${YEAR_WORD}|연말)))\\s*(?:까지|안에|안으로|이내에?|내에|내로)(?![가-힣])`),
+    (m) => {
+      last = boundDay(m.groups?.["span"] ?? "", "last", today, [])?.day;
+
+      return last !== undefined && last >= today;
+    },
+  );
+
+  if (match === undefined || last === undefined) {
+    return undefined;
+  }
+
+  if (!match[0].endsWith("까지")) {
+    flags.push("checkDate");
+  }
+
+  return { kind: "single", date: last };
 }
 
 /** Words after "N일" that make it a length of time. */
@@ -1815,7 +1913,7 @@ function upcoming(month: number, day: number, today: IsoDate): Upcoming {
   return { date: makeDate(year + 1, month, day), rolled: true };
 }
 
-const MERIDIEM = "(오전|오후|새벽|아침|점심|저녁|밤|(?<![A-Za-z])(?:AM|PM|am|pm)(?![A-Za-z]))";
+const MERIDIEM = `(${PERIOD}|(?<![A-Za-z])(?:AM|PM|am|pm)(?![A-Za-z]))`;
 
 // "시(?!간)": "1시간" is a duration, not 1 o'clock.
 // Digits glued to letters are model names, not hours: "S22 시리즈".
@@ -1833,10 +1931,10 @@ function hasExactTime(text: string): boolean {
   return takeTime(new Scanner(text), [])?.kind === "exact";
 }
 
-/** "10분 후", "2시간 반 뒤", "1시간 30분 있다가": counted from now. "3일 후" is a date and is read elsewhere. */
+/** "10분 후", "2시간 반 뒤", "1시간 30분 있다가", "30분 안에": counted from now. "3일 후" is a date and is read elsewhere. */
 function takeRelativeTime(scanner: Scanner, nowMinutes: number): { time: ParsedTime; days: number } | undefined {
   const found = scanner.take(
-    /(?<!\d|\d\s*시\s*|\d\s*시간\s*)(?:(\d{1,2})\s*시간\s*(반\s*)?)?(?:(\d{1,3})\s*분\s*)?(?:후|뒤|있다가)(?:에)?(?![가-힣])/,
+    new RegExp(`(?<!\\d|\\d\\s*시\\s*|\\d\\s*시간\\s*)(?:(\\d{1,2})\\s*시간\\s*(반\\s*)?)?(?:(\\d{1,3})\\s*분\\s*)?(?:(?:후|뒤|있다가)(?:에)?(?![가-힣])|${WITHIN})`),
     (m) => (m[1] !== undefined || m[3] !== undefined) && !hasExactTime(m.input.slice(0, m.index)),
   );
 
@@ -2033,7 +2131,7 @@ function toClock(
   } else if (hour < 12) {
     if (lower === "오후" || lower === "저녁" || lower === "밤" || lower === "pm") {
       hour += 12;
-    } else if (lower === "점심" && hour <= 5) {
+    } else if ((lower === "점심" || lower === "낮") && hour <= 5) {
       hour += 12;
     } else if (lower === undefined && hour >= 1 && hour <= 6) {
       hour += 12;

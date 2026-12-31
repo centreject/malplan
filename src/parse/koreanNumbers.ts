@@ -31,12 +31,16 @@ function sinoValue(text: string): number {
   return tens * 10 + (SINO_DIGIT.get(text.slice(ten + 1)) ?? 0);
 }
 
-const PERIOD = "(?:오전|오후|새벽|아침|낮|점심|저녁|밤)";
+/** What may stand before a clock time: "낮 12시". */
+export const PERIOD = "(?:오전|오후|새벽|아침|낮|점심|저녁|밤)";
 
 const AFTER_CLOCK = "(?=$|[\\s\\d,.~\\-]|반|에|부터|까지|쯤|경(?![가-힣])|정각|" + SINO + "\\s*분)";
 
-/** What a counted span stands before: 이틀 뒤, 한 달 전, 두 주마다, 사흘에 한 번. Not "하루 전날" ("the day before"). */
-const AFTER_SPAN = "(?:뒤|후|전(?!날)|있다가|마다|에\\s*한\\s*번)";
+/** "사흘 안에", "30분 안으로": by then, counted from now. "7일 이내" is a length: it may count from anything. */
+export const WITHIN = "(?:안에|안으로)(?![가-힣])";
+
+/** What a counted span stands before: 이틀 뒤, 한 달 전, 두 주마다, 사흘에 한 번, 일주일 안에. Not "하루 전날" ("the day before"). */
+const AFTER_SPAN = `(?:뒤|후|전(?!날)|있다가|마다|에\\s*한\\s*번|${WITHIN})`;
 
 const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
   // 삼월 오일, 시월 십오일, 유월 3일: month words only when a day follows.
@@ -53,10 +57,10 @@ const RULES: [RegExp, (match: string, ...groups: string[]) => string][] = [
   [new RegExp(`(\\d시\\s*)(${SINO})\\s*분`, "g"), (_, head = "", minute = "") => `${head}${sinoValue(minute)}분`],
   // 한 시간 후, 두 시간 반 뒤, 십분 뒤, 한 시간 삼십분 있다가: counted from now, only before 후/뒤/있다가.
   [
-    new RegExp(`(?<![가-힣])(${NATIVE_WORD})\\s*시간(?=\\s*(?:반\\s*)?(?:(?:\\d+|${SINO})\\s*분\\s*)?(?:뒤|후|있다가))`, "g"),
+    new RegExp(`(?<![가-힣])(${NATIVE_WORD})\\s*시간(?=\\s*(?:반\\s*)?(?:(?:\\d+|${SINO})\\s*분\\s*)?(?:뒤|후|있다가|${WITHIN}))`, "g"),
     (_, hours = "") => `${NATIVE.get(hours) ?? 0}시간`,
   ],
-  [new RegExp(`(?:(?<![가-힣])|(?<=시간))(${SINO})\\s*분(?=\\s*(?:뒤|후|있다가))`, "g"), (_, minutes = "") => `${sinoValue(minutes)}분`],
+  [new RegExp(`(?:(?<![가-힣])|(?<=시간))(${SINO})\\s*분(?=\\s*(?:뒤|후|있다가|${WITHIN}))`, "g"), (_, minutes = "") => `${sinoValue(minutes)}분`],
   // 이틀 후, 보름 뒤, 일주일마다, 삼일 후, 한 달에 한 번, 일 년 뒤. Not compounds like "정월대보름 후에".
   [new RegExp(`(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름)(?=\\s*${AFTER_SPAN})`, "g"), (word) => `${DAY_COUNT.get(word) ?? 0}일`],
   [new RegExp(`(?<![가-힣])일주일(?=\\s*${AFTER_SPAN})`, "g"), () => "1주"],

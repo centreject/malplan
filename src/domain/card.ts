@@ -101,7 +101,8 @@ export function splitInput(text: string, today: IsoDate, nowMinutes?: number): s
 function ownsItem(piece: string, today: IsoDate, nowMinutes: number | undefined): boolean {
   const parsed = parseKorean(piece, today, nowMinutes);
 
-  return (parsed.date !== undefined || parsed.time !== undefined) && parsed.rest !== "";
+  // "다음 주 월, 수요일 수업": the lone 월 is a day of the same item, not a name.
+  return (parsed.date !== undefined || parsed.time !== undefined) && !/^(?:[일월화수목금토](?:요일)?)?$/.test(parsed.rest);
 }
 
 /** Repeat fields pre-filled from a date, so turning repeat on starts from something sensible. */

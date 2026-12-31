@@ -358,6 +358,13 @@ describe("shifts by hours and months (2026-12-25)", () => {
 });
 
 describe("the end time (2026-12-25)", () => {
+  test("3시에서 5시로 is the new time, not a span from the old one", () => {
+    const day = "2026-10-07";
+
+    expect(after("3시에서 5시로 바꿔", clock([15, 0]))).toEqual([day, "17:00", ""]);
+    expect(after("오후 3시에서 4시로", clock([15, 0], [16, 0]))).toEqual([day, "16:00", "17:00"]);
+  });
+
   test("끝나는 시간 moves only the end, read as the end of that range", () => {
     const day = "2026-10-07";
 
@@ -367,6 +374,7 @@ describe("the end time (2026-12-25)", () => {
     expect(after("종료 10시로", clock([20, 0], [21, 0]))).toEqual([day, "20:00", "22:00"]);
     expect(after("끝나는 시간 17:20으로", clock([14, 0], [15, 0]))).toEqual([day, "14:00", "17:20"]);
     expect(after("끝나는 시간 6시로", clock([16, 0]))).toEqual([day, "16:00", "18:00"]);
+    expect(after("끝나는 시간 낮 1시로", clock([11, 0], [12, 0]))).toEqual([day, "11:00", "13:00"]);
     expect(after("2시 반으로 바꾸고 끝나는 시간은 4시로", clock([14, 0], [15, 0]))).toEqual([day, "14:30", "16:00"]);
   });
 

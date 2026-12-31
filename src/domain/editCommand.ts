@@ -1,6 +1,6 @@
 // "말로 고치기": a short Korean request ("3시로 바꿔", "하루 미뤄", "장소는 강남역으로") applied to an item's card.
 // Dates and times are computed here, as everywhere; the result goes to the edit screen before anything is saved.
-import { amountOf } from "../parse/koreanNumbers";
+import { PERIOD, amountOf } from "../parse/koreanNumbers";
 import { parseKorean } from "../parse/parseKorean";
 import { clockText, type Card, type CardKind } from "./card";
 import { addDays, addMonths, dayNumber, partsOf, type IsoDate } from "./date";
@@ -25,7 +25,7 @@ const AMOUNT = `(?:하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|�
  */
 const SHIFT = new RegExp(`(?<![가-힣\\d])(?:(다음\\s*[주달])\\s*로?|(${AMOUNT}))\\s*(?:만큼|정도|만|더)?\\s*(뒤로|미뤄|미루|늦춰|늦추|늦게|연기|당겨|당기|앞당겨|앞당기|앞으로|일찍)`, "g");
 
-const CLOCK = "(?:(?:오전|오후|새벽|아침|점심|저녁|밤)\\s*)?\\d{1,2}(?:\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?|:\\d{2})";
+const CLOCK = `(?:${PERIOD}\\s*)?\\d{1,2}(?:\\s*시(?:\\s*반|\\s*\\d{1,2}\\s*분)?|:\\d{2})`;
 
 /** "끝나는 시간 5시로", or "5시까지로" with no start named before it. */
 const END = new RegExp(`(?:끝나는|끝|종료|마치는)\\s*(?:시간|시각)?\\s*(?:은|는|을|를)?\\s*(${CLOCK})(?:으로|로)?|(?<!(?:부터|~|-)\\s*)(?<![\\d:])(${CLOCK})\\s*까지(?:로)?`);

@@ -1578,3 +1578,184 @@ describe("repeats: first and last day, intervals in words (2026-12-25)", () => {
     expect(parseKorean("다음 주 3회 운동", today)).toMatchObject({ date: { kind: "range", start: "2026-10-12" }, rest: "3회 운동" });
   });
 });
+
+describe("낮 with a clock time", () => {
+  test.each([
+    ["내일 낮 12시 치과", { start: { hour: 12, minute: 0 } }, "치과"],
+    ["내일 낮 1시 치과", { start: { hour: 13, minute: 0 } }, "치과"],
+    ["내일 치과 낮 2시 반", { start: { hour: 14, minute: 30 } }, "치과"],
+    ["내일 낮 11시~1시 세미나", { start: { hour: 11, minute: 0 }, end: { hour: 13, minute: 0 } }, "세미나"],
+    ["내일 낮 12시부터 2시까지 세미나", { start: { hour: 12, minute: 0 }, end: { hour: 14, minute: 0 } }, "세미나"],
+    ["내일 낮 1:30 치과", { start: { hour: 13, minute: 30 } }, "치과"],
+  ])("%s", (text, time, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date: single("2026-10-06"), time: { kind: "exact", ...time }, rest, flags: [] });
+  });
+
+  test("낮 without a clock time stays in the title", () => {
+    expect(parseKorean("내일 낮에 산책", today)).toEqual({ date: single("2026-10-06"), rest: "낮에 산책", flags: [] });
+    expect(parseKorean("내일 낮잠 12시", today)).toMatchObject({ time: { start: { hour: 12, minute: 0 } }, rest: "낮잠" });
+  });
+});
+
+describe("a day of 이번 주 that has passed", () => {
+  // 2026-10-08 is a Thursday, 2026-10-11 a Sunday.
+  test("is that past day, as the words say", () => {
+    expect(parseKorean("이번 주 월요일 회의", "2026-10-08").date).toEqual(single("2026-10-05"));
+    expect(parseKorean("금주 화요일 회의", "2026-10-08").date).toEqual(single("2026-10-06"));
+    expect(parseKorean("이번주 월화 출장", "2026-10-08").date).toEqual(span("2026-10-05", "2026-10-06"));
+  });
+
+  test("on a Sunday it is in the week about to start", () => {
+    expect(parseKorean("이번 주 월요일 회의", "2026-10-11").date).toEqual(single("2026-10-12"));
+    expect(parseKorean("이번주 월화 출장", "2026-10-11").date).toEqual(span("2026-10-12", "2026-10-13"));
+  });
+
+  test("오는 주 월요일 is always ahead", () => {
+    expect(parseKorean("오는 주 월요일 회의", "2026-10-08").date).toEqual(single("2026-10-12"));
+  });
+});
+
+describe("what is left of a date or time goes from the title", () => {
+  test.each([
+    ["오늘은 회의", "회의"],
+    ["오늘이 생일", "생일"],
+    ["내일도 운동", "운동"],
+    ["내일의 회의 준비", "회의 준비"],
+    ["오늘 중 제출", "제출"],
+    ["오늘 중으로 답장", "답장"],
+    ["오늘 안에 제출", "제출"],
+    ["이번 주 안으로 제출", "제출"],
+    ["내일 3시쯤에 치과", "치과"],
+    ["내일 3시 정도에 치과", "치과"],
+    ["내일 3시정도 치과", "치과"],
+    ["내일 오후 3시경에 치과", "치과"],
+    ["다음 주 월요일쯤에 연락", "연락"],
+    ["내일 3시로 예약 변경", "예약 변경"],
+    ["내일 10시~ 회의", "회의"],
+    ["내일 ~5시 회의", "회의"],
+    ["내일 3~5시 사이 택배", "택배"],
+    ["금요일날 회의", "회의"],
+  ])("%s → %s", (text, rest) => {
+    expect(parseKorean(text, today).rest).toBe(rest);
+  });
+
+  test.each([
+    ["내일 쉬는 날 등산", "쉬는 날 등산"],
+    ["금요일 월급 날 저축", "월급 날 저축"],
+    ["오늘 서랍 안에 열쇠 두기", "서랍 안에 열쇠 두기"],
+    ["내일 이 문서 검토", "이 문서 검토"],
+  ])("%s: a word of its own stays", (text, rest) => {
+    expect(parseKorean(text, today).rest).toBe(rest);
+  });
+});
+
+describe("A에서 B까지 is A부터 B까지", () => {
+  test.each([
+    ["10월 20일에서 22일까지 출장", span("2026-10-20", "2026-10-22"), "출장"],
+    ["10/20에서 10/22까지 출장", span("2026-10-20", "2026-10-22"), "출장"],
+    ["20일에서 22일까지 출장", span("2026-10-20", "2026-10-22"), "출장"],
+    ["내일에서 모레까지 휴가", span("2026-10-06", "2026-10-07"), "휴가"],
+    ["화요일에서 목요일까지 출장", span("2026-10-06", "2026-10-08"), "출장"],
+    ["20일부터 25일 사이 점검", span("2026-10-20", "2026-10-25"), "점검"],
+  ])("%s", (text, date, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date, rest, flags: [] });
+  });
+
+  test.each([
+    ["내일 오후 3시에서 5시까지 회의", [15, 17], "회의"],
+    ["내일 오전 10시에서 오후 2시까지 봉사", [10, 14], "봉사"],
+    ["내일 오후 3시에서 5시 사이에 택배", [15, 17], "택배"],
+    ["내일 14:00에서 16:00까지 시험", [14, 16], "시험"],
+  ])("%s", (text, [from, to], rest) => {
+    expect(parseKorean(text, today)).toMatchObject({ time: { kind: "exact", start: { hour: from, minute: 0 }, end: { hour: to, minute: 0 } }, rest });
+  });
+
+  test("a place is no span", () => {
+    expect(parseKorean("내일 서울에서 부산까지 운전", today)).toEqual({ date: single("2026-10-06"), rest: "서울에서 부산까지 운전", flags: [] });
+  });
+
+  test("A에서 B로 is a change: only B counts", () => {
+    expect(parseKorean("내일 회의 오후 3시 30분에서 오후 5시로 변경", today)).toEqual({ date: single("2026-10-06"), time: { kind: "exact", start: { hour: 17, minute: 0 } }, rest: "회의 변경", flags: [] });
+    expect(parseKorean("회의 화요일에서 목요일로 변경", today)).toEqual({ date: single("2026-10-08"), rest: "회의 변경", flags: [] });
+    expect(parseKorean("내일 회의실에서 3층으로 이동", today).rest).toBe("회의실에서 3층으로 이동");
+  });
+});
+
+describe("deadlines counted from today or by a month's end", () => {
+  test.each([
+    ["3일 안에 제출", "2026-10-08", "제출", []],
+    ["5일 안으로 답장", "2026-10-10", "답장", []],
+    ["일주일 안에 회신", "2026-10-12", "회신", []],
+    ["사흘 안에 결정", "2026-10-08", "결정", []],
+    ["2주 안에 예약", "2026-10-19", "예약", []],
+    ["한 달 안에 재검", "2026-11-05", "재검", []],
+    ["이번 달까지 신청", "2026-10-31", "신청", []],
+    ["다음 달까지 신청", "2026-11-30", "신청", []],
+    ["12월까지 제출", "2026-12-31", "제출", []],
+    ["3월까지 등록", "2027-03-31", "등록", []],
+    ["연말까지 정리", "2026-12-31", "정리", []],
+    ["내년까지 준비", "2027-12-31", "준비", []],
+    ["올해 안에 건강검진", "2026-12-31", "건강검진", ["checkDate"]],
+    ["이번 달 안에 건강검진", "2026-10-31", "건강검진", ["checkDate"]],
+    ["이번 달 내로 결정", "2026-10-31", "결정", ["checkDate"]],
+  ])("%s → %s", (text, date, rest, flags) => {
+    expect(parseKorean(text, today)).toEqual({ date: single(date), rest, flags });
+  });
+
+  test("30분 안에 is by then", () => {
+    expect(parseKorean("30분 안에 답장", today, 870)).toEqual({ date: single(today), time: { kind: "exact", start: { hour: 15, minute: 0 } }, rest: "답장", flags: [] });
+  });
+
+  // It may count from something else ("수령 후 7일 이내").
+  test.each(["일주일 이내에 회신", "2주 내로 회신", "30일 내로 반품"])("%s is a length: no date, only a flag", (text) => {
+    expect(parseKorean(text, today)).toEqual({ rest: text, flags: ["checkDate"] });
+  });
+
+  test("지난달까지 is no deadline", () => {
+    expect(parseKorean("지난달까지 실적 정리", today)).toEqual({ rest: "지난달까지 실적 정리", flags: [] });
+  });
+});
+
+describe("a day and how long", () => {
+  test.each([
+    ["내일부터 일주일 휴가", "2026-10-06", "2026-10-12", "휴가"],
+    ["내일부터 일주일간 휴가", "2026-10-06", "2026-10-12", "휴가"],
+    ["내일부터 2주간 휴가", "2026-10-06", "2026-10-19", "휴가"],
+    ["내일부터 이틀 휴가", "2026-10-06", "2026-10-07", "휴가"],
+    ["내일부터 한 달 동안 연수", "2026-10-06", "2026-11-05", "연수"],
+    ["내일부터 3일 휴가", "2026-10-06", "2026-10-08", "휴가"],
+    ["10월 20일부터 5일 휴가", "2026-10-20", "2026-10-24", "휴가"],
+    ["20일부터 5일 휴가", "2026-10-20", "2026-10-24", "휴가"],
+    ["10월 20일부터 25일 휴가", "2026-10-20", "2026-10-25", "휴가"],
+    ["10월 28일~3일 휴가", "2026-10-28", "2026-11-03", "휴가"],
+    ["10월 20일 2박 3일 제주 여행", "2026-10-20", "2026-10-22", "제주 여행"],
+    ["다음 주 금요일 1박 2일 캠핑", "2026-10-16", "2026-10-17", "캠핑"],
+    ["내일부터 1박2일 워크숍", "2026-10-06", "2026-10-07", "워크숍"],
+  ])("%s", (text, from, to, rest) => {
+    expect(parseKorean(text, today)).toEqual({ date: span(from, to), rest, flags: [] });
+  });
+});
+
+describe("more than one day, or none that is sure, is flagged", () => {
+  test.each(["다음 주 월, 수 수업", "다음 주 월 수 수업", "내일이나 모레 연락", "내일하고 모레 휴가"])("%s", (text) => {
+    expect(parseKorean(text, today).flags).toContain("checkDate");
+  });
+
+  test("a colon time before the date does not hide it", () => {
+    expect(parseKorean("15:30 3일 뒤 연차", today)).toMatchObject({ date: single("2026-10-08"), time: { start: { hour: 15, minute: 30 } }, rest: "연차", flags: [] });
+    expect(parseKorean("15:30 일주일 뒤 연차", today)).toMatchObject({ date: single("2026-10-12"), rest: "연차", flags: [] });
+  });
+
+  test("days after a time span are read too", () => {
+    expect(parseKorean("오후 3시부터 5시까지 다음 주 월요일부터 수요일까지 강의", today)).toEqual({
+      date: span("2026-10-12", "2026-10-14"),
+      time: { kind: "exact", start: { hour: 15, minute: 0 }, end: { hour: 17, minute: 0 } },
+      rest: "강의",
+      flags: [],
+    });
+  });
+
+  test("3일뒤오후3시 run together", () => {
+    expect(parseKorean("3일뒤오후3시 치과", today)).toEqual({ date: single("2026-10-08"), time: { kind: "exact", start: { hour: 15, minute: 0 } }, rest: "치과", flags: [] });
+  });
+});
