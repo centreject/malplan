@@ -122,7 +122,7 @@ const CLOCK_WORDS = `(?:${PERIOD}\\s*)?(?:\\d{1,2}\\s*시(?:\\s*반|\\s*\\d{1,2}
 
 const DAY_WORDS = "(?:(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일|\\d{1,2}/\\d{1,2}|[일월화수목금토]요일|오늘|내일|모레|글피)";
 
-/** "3시에서 5시로", "화요일에서 목요일로": a change, where only what follows counts. */
+/** "3시에서 5시로", "화요일에서 목요일로": a change, where only what follows counts. A bare "5시에서 7시로" stays in the afternoon. */
 const CHANGED_FROM = new RegExp([CLOCK_WORDS, DAY_WORDS].map((one) => `(?<![가-힣\\d])${one}\\s*에서\\s*(?=${one}\\s*(?:으로|로)(?![가-힣]))`).join("|"), "g");
 
 const FROM_TO = new RegExp(
@@ -133,7 +133,17 @@ const FROM_TO = new RegExp(
 /** "3시에서 5시까지", "20일부터 25일 사이에": as 부터 … 까지. Not "서울에서 부산까지". */
 function spellFromTo(text: string): string {
   // Most sentences have neither word: the look around every letter for a day or a time is saved.
-  return !/에서|사이/.test(text) ? text : text.replace(CHANGED_FROM, "").replace(FROM_TO, "부터 $1까지");
+  if (!/에서|사이/.test(text)) {
+    return text;
+  }
+
+  const changed = text.replace(CHANGED_FROM, (old, at: number) => {
+    const afternoon = /오후|저녁|밤|낮|점심/.test(old) || /^[1-6]\s*시/.test(old);
+
+    return afternoon && !new RegExp(`^${PERIOD}`).test(text.slice(at + old.length)) ? "오후 " : "";
+  });
+
+  return changed.replace(FROM_TO, "부터 $1까지");
 }
 
 /** What a cut leaves: an en space. \s takes it for any other, so the rules read on, and it marks where a particle may be left. */

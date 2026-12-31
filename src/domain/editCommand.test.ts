@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { cardFromItem, itemFromCard } from "./card";
 import type { Category, Item, ItemTime } from "./item";
-import { REPEAT_DATE_REFUSAL, applyEditCommand, editResult } from "./editCommand";
+import { ALREADY_SO, REPEAT_DATE_REFUSAL, applyEditCommand, editResult } from "./editCommand";
 import { editOccurrence } from "./series";
 
 const today = "2026-10-05";
@@ -24,10 +24,20 @@ const item: Item = {
 
 const card = cardFromItem(item, today);
 
-function edit(text: string) {
-  const result = applyEditCommand(card, text, today, categories);
+/** The edit made, or undefined for a request refused, not understood or already met. */
+function made(result: ReturnType<typeof applyEditCommand>) {
+  return result === REPEAT_DATE_REFUSAL || result === ALREADY_SO ? undefined : result;
+}
 
-  return result === REPEAT_DATE_REFUSAL ? undefined : result;
+/** The item that edit would save. */
+function saved(result: ReturnType<typeof applyEditCommand>, id: string) {
+  const edited = made(result);
+
+  return edited === undefined ? undefined : itemFromCard(edited.card, id);
+}
+
+function edit(text: string) {
+  return made(applyEditCommand(card, text, today, categories));
 }
 
 // Weekly on Wednesday from 9/30; the 10/14 occurrence is the one clicked.
@@ -57,31 +67,31 @@ describe("applyEditCommand on a repeating item", () => {
   test("a shift moves only the clicked occurrence, saved as 이 일정만", () => {
     const result = applyEditCommand(weeklyCard, "하루 미뤄", today, categories, "2026-10-14");
 
-    if (result === undefined || result === REPEAT_DATE_REFUSAL) {
+    if (result === undefined || result === REPEAT_DATE_REFUSAL || result === ALREADY_SO) {
       throw new Error("expected an edit");
     }
 
     expect([result.card.date, result.card.repeat]).toEqual(["2026-10-15", false]);
     expect(result.changes).toEqual(["날짜: 10/14 → 10/15", "반복: 이 일정만 옮김"]);
 
-    const saved = editOccurrence([weekly], weekly, itemFromCard(result.card, "w"), "2026-10-14", "this", () => "moved");
+    const items = editOccurrence([weekly], weekly, itemFromCard(result.card, "w"), "2026-10-14", "this", () => "moved");
 
-    expect(saved.map((i) => i.when)).toEqual([
+    expect(items.map((i) => i.when)).toEqual([
       { kind: "recurring", rule: { freq: "weekly", weekdays: [3], start: "2026-09-30", except: ["2026-10-14"] } },
       { kind: "single", date: "2026-10-15" },
     ]);
   });
 
   test("a named day is read from today and moves the occurrence too", () => {
-    const result = applyEditCommand(weeklyCard, "금요일로 옮겨", today, categories, "2026-10-14");
+    const result = made(applyEditCommand(weeklyCard, "금요일로 옮겨", today, categories, "2026-10-14"));
 
-    expect(result !== REPEAT_DATE_REFUSAL && [result?.card.date, result?.card.repeat]).toEqual(["2026-10-09", false]);
+    expect([result?.card.date, result?.card.repeat]).toEqual(["2026-10-09", false]);
   });
 
   test("a non-date change keeps the series start", () => {
-    const result = applyEditCommand(weeklyCard, "3시로 바꿔", today, categories, "2026-10-14");
+    const result = made(applyEditCommand(weeklyCard, "3시로 바꿔", today, categories, "2026-10-14"));
 
-    expect(result !== REPEAT_DATE_REFUSAL && [result?.card.date, result?.card.repeat]).toEqual(["2026-09-30", true]);
+    expect([result?.card.date, result?.card.repeat]).toEqual(["2026-09-30", true]);
   });
 
   test("a date change with no clicked occurrence is refused", () => {
@@ -106,11 +116,7 @@ describe("applyEditCommand", () => {
   test("a new start keeps the length of a timed range", () => {
     const meeting = cardFromItem({ ...item, time: { kind: "exact", start: { hour: 14, minute: 0 }, end: { hour: 15, minute: 30 } } }, today);
 
-    const end = (text: string) => {
-      const result = applyEditCommand(meeting, text, today, categories);
-
-      return result === undefined || result === REPEAT_DATE_REFUSAL ? result : result.card.end;
-    };
+    const end = (text: string) => made(applyEditCommand(meeting, text, today, categories))?.card.end;
 
     expect(end("3시로 바꿔")).toBe("16:30");
     expect(end("11시로 바꿔")).toBe("12:30");
@@ -123,7 +129,7 @@ describe("applyEditCommand", () => {
     const night = cardFromItem({ ...item, time: { kind: "exact", start: { hour: 22, minute: 0 }, end: { hour: 1, minute: 0 } } }, today);
     const result = applyEditCommand(night, "밤 9시로 바꿔", today, categories);
 
-    expect(result === undefined || result === REPEAT_DATE_REFUSAL ? result : [result.card.start, result.card.end]).toEqual(["21:00", "00:00"]);
+    expect([made(result)?.card.start, made(result)?.card.end]).toEqual(["21:00", "00:00"]);
   });
 
   test("a new date, as the parser reads it", () => {
@@ -169,14 +175,14 @@ describe("applyEditCommand at the edges", () => {
     const range: Item = { ...item, when: { kind: "range", start: "2026-12-30", end: "2027-01-02" } };
     const result = applyEditCommand(cardFromItem(range, today), "이틀 미뤄", today, categories);
 
-    expect(result !== REPEAT_DATE_REFUSAL && [result?.card.date, result?.card.endDate]).toEqual(["2027-01-01", "2027-01-04"]);
+    expect([made(result)?.card.date, made(result)?.card.endDate]).toEqual(["2027-01-01", "2027-01-04"]);
   });
 
   test("a counted shift in weeks, pulled earlier across a leap day", () => {
     const leap: Item = { ...item, when: { kind: "single", date: "2028-03-07" } };
     const result = applyEditCommand(cardFromItem(leap, today), "1주 당겨", today, categories);
 
-    expect(result !== REPEAT_DATE_REFUSAL && result?.card.date).toBe("2028-02-29");
+    expect(made(result)?.card.date).toBe("2028-02-29");
   });
 
   test("a time of day sets the slot", () => {
@@ -190,7 +196,7 @@ test("an undated task given a date becomes a dated task, and saving keeps the da
   const undated: Item = { ...item, id: "u", kind: "task", when: { kind: "none" }, time: { kind: "anytime" } };
   const result = applyEditCommand(cardFromItem(undated, today), "하루 미뤄", today, categories);
 
-  expect(result === undefined || result === REPEAT_DATE_REFUSAL ? undefined : itemFromCard(result.card, "u").when).toEqual({
+  expect(saved(result, "u")?.when).toEqual({
     kind: "single",
     date: "2026-10-06",
   });
@@ -201,8 +207,8 @@ describe("review fixes (2026-11-19)", () => {
     const trip: Item = { ...item, when: { kind: "range", start: "2026-10-20", end: "2026-10-22" }, time: { kind: "anytime" } };
     const result = applyEditCommand(cardFromItem(trip, today), "10월 25일로", today, categories);
 
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && itemFromCard(result.card, "a").when).toEqual({ kind: "range", start: "2026-10-25", end: "2026-10-27" });
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.changes).toEqual(["날짜: 10/20–10/22 → 10/25–10/27"]);
+    expect(saved(result, "a")?.when).toEqual({ kind: "range", start: "2026-10-25", end: "2026-10-27" });
+    expect(made(result)?.changes).toEqual(["날짜: 10/20–10/22 → 10/25–10/27"]);
   });
 
   test("an undated task given today gets today, with the time asked for", () => {
@@ -210,8 +216,8 @@ describe("review fixes (2026-11-19)", () => {
     const onlyDate = applyEditCommand(cardFromItem(someday, today), "오늘로", today, categories);
     const withTime = applyEditCommand(cardFromItem(someday, today), "오늘 3시", today, categories);
 
-    expect(onlyDate !== undefined && onlyDate !== REPEAT_DATE_REFUSAL && itemFromCard(onlyDate.card, "a").when).toEqual({ kind: "single", date: today });
-    expect(withTime !== undefined && withTime !== REPEAT_DATE_REFUSAL && itemFromCard(withTime.card, "a").time).toEqual({ kind: "exact", start: { hour: 15, minute: 0 } });
+    expect(saved(onlyDate, "a")?.when).toEqual({ kind: "single", date: today });
+    expect(saved(withTime, "a")?.time).toEqual({ kind: "exact", start: { hour: 15, minute: 0 } });
   });
 });
 
@@ -220,8 +226,8 @@ test("장소 지워 / 메모는 없애줘 empty the field", () => {
   const place = applyEditCommand(cardFromItem(withNote, today), "장소 지워", today, categories);
   const note = applyEditCommand(cardFromItem(withNote, today), "메모는 없애줘", today, categories);
 
-  expect(place !== undefined && place !== REPEAT_DATE_REFUSAL && place.changes).toEqual(["장소: 3층 회의실 → 없음"]);
-  expect(note !== undefined && note !== REPEAT_DATE_REFUSAL && note.changes).toEqual(["비고: 자료 준비 → 없음"]);
+  expect(made(place)?.changes).toEqual(["장소: 3층 회의실 → 없음"]);
+  expect(made(note)?.changes).toEqual(["비고: 자료 준비 → 없음"]);
 });
 
 test("both fields cleared in one request, and a clear is never read as a place", () => {
@@ -229,15 +235,15 @@ test("both fields cleared in one request, and a clear is never read as a place",
   const both = applyEditCommand(cardFromItem(withNote, today), "장소 지우고 메모 지워", today, categories);
   const then = applyEditCommand(cardFromItem(withNote, today), "장소 지우고 서울역으로", today, categories);
 
-  expect(both !== undefined && both !== REPEAT_DATE_REFUSAL && both.changes).toEqual(["장소: 3층 회의실 → 없음", "비고: 자료 준비 → 없음"]);
-  expect(then !== undefined && then !== REPEAT_DATE_REFUSAL && then.card.place).toBe("");
+  expect(made(both)?.changes).toEqual(["장소: 3층 회의실 → 없음", "비고: 자료 준비 → 없음"]);
+  expect(made(then)?.card.place).toBe("");
 });
 
 test("clearing and adding a note in the same request does not revive the cleared note", () => {
   const withNote: Item = { ...item, note: "예전 메모" };
   const replaced = applyEditCommand(cardFromItem(withNote, today), "메모 지우고 메모에 노트북 챙기기 추가", today, categories);
 
-  expect(replaced !== undefined && replaced !== REPEAT_DATE_REFUSAL && replaced.card.note).toBe("노트북 챙기기");
+  expect(made(replaced)?.card.note).toBe("노트북 챙기기");
 });
 
 test("an undated task given only a time becomes due today and keeps the time on save", () => {
@@ -247,22 +253,22 @@ test("an undated task given only a time becomes due today and keeps the time on 
   const midnight = applyEditCommand(cardFromItem(someday, today), "자정으로 바꿔", today, categories);
   const placeOnly = applyEditCommand(cardFromItem(someday, today), "장소는 강남역으로", today, categories);
 
-  expect(exact !== undefined && exact !== REPEAT_DATE_REFUSAL && itemFromCard(exact.card, "u")).toMatchObject({
+  expect(saved(exact, "u")).toMatchObject({
     kind: "task",
     when: { kind: "single", date: today },
     time: { kind: "exact", start: { hour: 17, minute: 0 } },
   });
-  expect(slot !== undefined && slot !== REPEAT_DATE_REFUSAL && itemFromCard(slot.card, "u")).toMatchObject({
+  expect(saved(slot, "u")).toMatchObject({
     kind: "task",
     when: { kind: "single", date: today },
     time: { kind: "slot", slot: "dinner" },
   });
-  expect(midnight !== undefined && midnight !== REPEAT_DATE_REFUSAL && itemFromCard(midnight.card, "u")).toMatchObject({
+  expect(saved(midnight, "u")).toMatchObject({
     kind: "task",
     when: { kind: "single", date: "2026-10-06" },
     time: { kind: "exact", start: { hour: 0, minute: 0 } },
   });
-  expect(placeOnly !== undefined && placeOnly !== REPEAT_DATE_REFUSAL && itemFromCard(placeOnly.card, "u")).toMatchObject({
+  expect(saved(placeOnly, "u")).toMatchObject({
     when: { kind: "none" },
     place: "강남역",
   });
@@ -273,16 +279,16 @@ describe("review fixes (2026-12-15)", () => {
     const morningCard = cardFromItem({ ...item, time: { kind: "slot", slot: "morning" } }, today);
     const result = applyEditCommand(morningCard, "저녁으로 바꿔", today, categories);
 
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.card).toMatchObject({ timeMode: "slot", slot: "dinner" });
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.changes).toEqual(["시간: 아침 → 저녁"]);
+    expect(made(result)?.card).toMatchObject({ timeMode: "slot", slot: "dinner" });
+    expect(made(result)?.changes).toEqual(["시간: 아침 → 저녁"]);
   });
 
   test("moving to the same month and day in another year is recognized and shows both years", () => {
     const oct10 = cardFromItem({ ...item, when: { kind: "single", date: "2026-10-10" } }, today);
     const result = applyEditCommand(oct10, "내년 10월 10일로", today, categories);
 
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.card.date).toBe("2027-10-10");
-    expect(result !== undefined && result !== REPEAT_DATE_REFUSAL && result.changes).toEqual(["날짜: 2026/10/10 → 2027/10/10"]);
+    expect(made(result)?.card.date).toBe("2027-10-10");
+    expect(made(result)?.changes).toEqual(["날짜: 2026/10/10 → 2027/10/10"]);
   });
 
   test("comma-separated place and title edits stop before the comma", () => {
@@ -298,7 +304,7 @@ describe("review fixes (2026-12-15)", () => {
 function after(text: string, time: ItemTime = item.time) {
   const result = applyEditCommand(cardFromItem({ ...item, time }, today), text, today, categories);
 
-  return result === undefined || result === REPEAT_DATE_REFUSAL ? result : [result.card.date, result.card.start, result.card.end];
+  return result === undefined || result === REPEAT_DATE_REFUSAL || result === ALREADY_SO ? result : [result.card.date, result.card.start, result.card.end];
 }
 
 /** An exact time from [hour, minute] pairs. */
@@ -393,4 +399,77 @@ test("비고 is the note, as the edit screen calls it", () => {
   const cleared = applyEditCommand(cardFromItem({ ...item, note: "자료" }, today), "비고 지워", today, categories);
 
   expect(cleared).toMatchObject({ changes: ["비고: 자료 → 없음"] });
+});
+
+/** The card after `text` on an item with this time. */
+function cardAfter(text: string, time: ItemTime = item.time) {
+  const result = applyEditCommand(cardFromItem({ ...item, time }, today), text, today, categories);
+
+  return result === undefined || result === REPEAT_DATE_REFUSAL || result === ALREADY_SO ? result : result.card;
+}
+
+describe("everyday requests (2026-12-31)", () => {
+  test.each([
+    // An evening item: a bare hour stays in the evening.
+    ["7시로 미뤄", clock([18, 0]), "19:00", ""],
+    ["8시로 바꿔", clock([18, 30], [20, 0]), "20:00", "21:30"],
+    ["7시부터 9시까지로", clock([18, 0], [19, 0]), "19:00", "21:00"],
+    // Said to be later than an afternoon one.
+    ["7시로 미뤄", clock([16, 0]), "19:00", ""],
+    // The rest as before: 9시 is in the morning, 오전 says so.
+    ["9시로 바꿔", clock([16, 0]), "09:00", ""],
+    ["오전 7시로 바꿔", clock([18, 0]), "07:00", ""],
+    ["9시로 미뤄", clock([8, 0]), "09:00", ""],
+    // Before dawn 6시 is the morning's.
+    ["6시로 바꿔", clock([5, 0]), "06:00", ""],
+    ["3시로 바꿔", clock([10, 0]), "15:00", ""],
+    ["5시에서 7시로 바꿔", clock([16, 0]), "19:00", ""],
+    ["오전 10시에서 11시로 바꿔", clock([10, 0]), "11:00", ""],
+  ] as const)("%s", (text, time, start, end) => {
+    expect(cardAfter(text, time)).toMatchObject({ start, end });
+  });
+
+  test("끝나는 시간 30분 늦춰 moves the end alone, 시작 the start", () => {
+    expect(cardAfter("끝나는 시간 30분 늦춰줘", clock([14, 0], [15, 0]))).toMatchObject({ start: "14:00", end: "15:30" });
+    expect(cardAfter("시작 시간만 30분 당겨줘", clock([14, 0], [15, 0]))).toMatchObject({ start: "13:30", end: "15:00" });
+    expect(cardAfter("끝나는 시간 30분 늦춰줘", clock([14, 0]))).toBeUndefined();
+  });
+
+  test("2시간으로 is how long it takes", () => {
+    expect(cardAfter("2시간으로 늘려줘", clock([14, 0], [15, 0]))).toMatchObject({ start: "14:00", end: "16:00" });
+    expect(cardAfter("1시간 30분짜리로 바꿔줘", clock([23, 0]))).toMatchObject({ start: "23:00", end: "00:30" });
+    expect(cardAfter("5시 30분으로 바꿔", clock([14, 0], [15, 0]))).toMatchObject({ start: "17:30", end: "18:30" });
+  });
+
+  test("미정 and 아무때나 take the time away", () => {
+    expect(cardAfter("시간은 미정으로 바꿔")).toMatchObject({ timeMode: "undecided" });
+    expect(cardAfter("아무때나로 바꿔")).toMatchObject({ timeMode: "anytime" });
+  });
+
+  test("a place, a title or a note without 로", () => {
+    expect(cardAfter("장소는 강남역 2번 출구")).toMatchObject({ place: "강남역 2번 출구" });
+    expect(cardAfter("제목은 팀 회식")).toMatchObject({ title: "팀 회식" });
+    expect(cardAfter("비고는 노트북 가져가기")).toMatchObject({ note: "노트북 가져가기" });
+    expect(cardAfter("장소는 그대로 하고 3시로")).toMatchObject({ place: "3층 회의실", start: "15:00" });
+  });
+
+  test("a category by its name and 분류", () => {
+    expect(cardAfter("약속 분류로 바꿔")).toMatchObject({ categoryId: "meet" });
+  });
+
+  test("the reminder", () => {
+    expect(cardAfter("알림 30분 전으로")).toMatchObject({ remindMinutes: 30, start: "16:00" });
+    expect(cardAfter("1시간 전에 알려줘")).toMatchObject({ remindMinutes: 60 });
+    expect(cardAfter("알림은 하루 전에")).toMatchObject({ remindMinutes: 1440, date: "2026-10-07" });
+    expect(cardAfter("알림 꺼줘")).toMatchObject({ remindMinutes: -1 });
+    expect(edit("알림 30분 전으로")?.changes).toEqual(["알림: 기본 → 30분 전"]);
+    // Reminders look one day ahead.
+    expect(cardAfter("알림 3일 전으로")).toBeUndefined();
+  });
+
+  test("a request the item already meets says so, rather than that it was not understood", () => {
+    expect(cardAfter("4시로 바꿔")).toBe(ALREADY_SO);
+    expect(cardAfter("장소는 3층 회의실로")).toBe(ALREADY_SO);
+    expect(cardAfter("민수도 같이 가는 걸로")).toBeUndefined();
+  });
 });

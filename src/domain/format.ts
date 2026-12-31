@@ -48,6 +48,19 @@ export function monthDayLabel(day: number): string {
   return day === 31 ? "말일" : `${day}일`;
 }
 
+/** A reminder lead in minutes: "정각", "10분 전", "1시간 전", "하루 전". */
+export function leadText(minutes: number): string {
+  if (minutes === 0) {
+    return "정각";
+  }
+
+  if (minutes % 1440 === 0) {
+    return minutes === 1440 ? "하루 전" : `${minutes / 1440}일 전`;
+  }
+
+  return minutes % 60 === 0 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
+}
+
 export function shortDate(date: IsoDate): string {
   const { month, day } = partsOf(date);
 

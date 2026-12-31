@@ -4,7 +4,7 @@ import { cardErrors, cardFromItem, cardFromParse, commitCards, itemFromCard, spl
 import { addDays, weekdayOf, type IsoDate } from "../domain/date";
 import { GUESS_TEXT, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { Category, Item } from "../domain/item";
-import { REPEAT_DATE_REFUSAL, applyEditCommand } from "../domain/editCommand";
+import { ALREADY_SO, REPEAT_DATE_REFUSAL, applyEditCommand } from "../domain/editCommand";
 import { doneKey, keepDone, occurrencesOn, occursOn } from "../domain/schedule";
 import { deleteOccurrence, editOccurrence, type SeriesScope } from "../domain/series";
 import { searchItems } from "../domain/search";
@@ -243,6 +243,10 @@ export async function editSchedule(
 
   if (result === REPEAT_DATE_REFUSAL) {
     return { text: "반복 일정의 날짜를 옮기려면 옮길 회차의 date를 주세요.", next: board };
+  }
+
+  if (result === ALREADY_SO) {
+    return { text: `${ALREADY_SO}: ${item.title}`, next: board };
   }
 
   if (result === undefined) {

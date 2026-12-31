@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ContextMenu, DayMenu, ItemMenu, type MenuAction, type MenuRequest } from "./ui/ContextMenu";
 import { NEW_CATEGORY, applyEdit, cardFromItem, cardFromParse, commitCards, splitInput, type Card, type Draft } from "./domain/card";
 import { addCorrections, loadCorrections } from "./llm/corrections";
-import { REPEAT_DATE_REFUSAL, applyEditCommand, type EditResult } from "./domain/editCommand";
+import { ALREADY_SO, REPEAT_DATE_REFUSAL, applyEditCommand, type EditResult } from "./domain/editCommand";
 import { revertChange } from "./domain/undo";
 import { applyEditReply, buildEditPrompt } from "./llm/edit";
 import { buildPrompt, guardExtraction, parseExtraction, type Extraction } from "./llm/extract";
@@ -301,8 +301,8 @@ export default function App() {
     const card = cardFromItem(target.item, now.today);
     let result = applyEditCommand(card, text, now.today, categories, target.date);
 
-    if (result === REPEAT_DATE_REFUSAL) {
-      setCommandNote(REPEAT_DATE_REFUSAL);
+    if (result === REPEAT_DATE_REFUSAL || result === ALREADY_SO) {
+      setCommandNote(result);
 
       return;
     }
