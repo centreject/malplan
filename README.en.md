@@ -46,8 +46,9 @@ malplan is a Windows desktop app for appointments and to-dos. Dates and times ar
 - **말로 고치기**: edit a saved item by saying what to change ("3시로 바꿔", "하루 미뤄", "장소는 강남역으로").
 - **Local AI, optional API keys**: Gemma 4 E2B runs through llama.cpp on your PC (one 2.8GB download, then offline). Claude, Gemini or OpenRouter keys can be used instead.
 - **Sync through a folder you choose** (local, NAS or a cloud-synced folder): each device writes its own log and changes merge per field.
-- **AI tools (MCP)**: Claude Code, Claude Desktop, Gemini CLI, Antigravity and Codex can list, find and add schedules.
-- Korean holidays (lunar included), reminders, search, ICS export, backups, tray, autostart, a global shortcut you choose.
+- **Google Drive sync**: PCs signed in to the same Google account under 마이페이지 → 저장 · 백업 share one schedule. It uses only malplan's own hidden space in your Drive and never sees your other files ([privacy policy](docs/privacy-policy.md), in Korean).
+- **AI tools (MCP)**: Claude Code, Claude Desktop, Gemini CLI, Antigravity and Codex can list, find, add, edit and delete schedules, and complete tasks.
+- Korean holidays (lunar included), reminders, search, ICS import and export, backups, tray, autostart, a global shortcut you choose.
 - Four themes (bus board, desk calendar, standard, high contrast), light and dark except high contrast (always dark), and three text sizes.
 
 ## How it works
@@ -70,7 +71,7 @@ flowchart LR
 | Title, kind, category, place | The local model (or an API), checked against the rules: about 90% of fields correct on 90 held-out sentences |
 | Saving | You, on the confirm screen |
 
-The model only starts when you focus the input, and stops after 10 minutes idle. What you type stays on your PC unless you choose an API provider.
+The model only starts when you focus the input, and stops after 10 minutes idle. What you type stays on your PC unless you choose an API provider or connect Google Drive.
 
 ## Install
 
