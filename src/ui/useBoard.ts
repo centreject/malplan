@@ -158,7 +158,7 @@ export function useBoard(seed: () => Board) {
       return reloading.current;
     }
 
-    let rounded = false;
+    let withDrive = false;
 
     // Queued with the writes, so a write never runs while the store is reloading.
     const run = queue.current.then(async () => {
@@ -167,16 +167,19 @@ export function useBoard(seed: () => Board) {
         return;
       }
 
+      const activeDrive = driveAuthExpired.current ? undefined : driveRef.current;
+      const folder = backend.current;
+
+      withDrive = activeDrive !== undefined;
+
       await flush(target);
       // What is here first (an item the MCP server just added): a slow network must not hold it back.
       await refresh();
 
       // Offline or signed out at Google: the folder still works.
-      const activeDrive = driveRef.current;
-
-      if (activeDrive !== undefined && backend.current !== undefined && !driveAuthExpired.current) {
+      if (activeDrive !== undefined && folder !== undefined) {
         try {
-          await activeDrive.round(backend.current, () => driveRef.current === activeDrive);
+          await activeDrive.round(folder, () => driveRef.current === activeDrive);
 
           if (driveRef.current === activeDrive) {
             setDriveNote(undefined);
@@ -194,7 +197,6 @@ export function useBoard(seed: () => Board) {
           }
         }
 
-        rounded = true;
         await refresh();
       }
 
@@ -217,7 +219,7 @@ export function useBoard(seed: () => Board) {
       reloading.current = undefined;
 
       // Failed counts too: offline, the board as it is here is all there is.
-      if (rounded) {
+      if (withDrive) {
         setCaughtUp(true);
       }
     });
