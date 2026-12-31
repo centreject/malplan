@@ -1,5 +1,5 @@
 // iCalendar (RFC 5545) export so other calendar apps can import malplan's items.
-import { addDays, type IsoDate } from "./date";
+import { addDays, daysInMonth, type IsoDate } from "./date";
 import type { Item, ItemTime } from "./item";
 import { expand, type Recurrence } from "./recurrence";
 import { LUNAR_YEAR_RANGE } from "./holidays";
@@ -168,10 +168,10 @@ function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string
     // malplan counts every-other-week from Sunday; other calendars default to Monday.
     parts.push(`BYDAY=${rule.weekdays.map((d) => BYDAY[d]).join(",")}`, "WKST=SU");
   } else if (rule.freq === "monthly") {
-    // ponytail: malplan clamps day 31 to the month's last day; RFC 5545 skips such months instead.
-    parts.push("day" in rule ? `BYMONTHDAY=${rule.day}` : `BYDAY=${rule.nth}${BYDAY[rule.weekday] ?? "SU"}`);
+    parts.push("day" in rule ? monthDay(rule.day) : `BYDAY=${rule.nth}${BYDAY[rule.weekday] ?? "SU"}`);
   } else if (rule.freq === "yearly") {
-    parts.push(`BYMONTH=${rule.month}`, `BYMONTHDAY=${rule.day}`);
+    // 2026: a February of 28 days, so 2/29 is that month's last day.
+    parts.push(`BYMONTH=${rule.month}`, `BYMONTHDAY=${rule.day > daysInMonth(2026, rule.month) ? -1 : rule.day}`);
   }
 
   if (rule.until !== undefined) {
@@ -185,6 +185,16 @@ function recurrenceLines(rule: Recurrence, clock: ClockTime | undefined): string
   }
 
   return lines;
+}
+
+/**
+ * malplan puts a day a month does not have on its last day. RFC 5545 skips that month, so 29일 to 31일 go out as the
+ * last of the days that exist.
+ */
+function monthDay(day: number): string {
+  if (day <= 28) return `BYMONTHDAY=${day}`;
+
+  return day === 31 ? "BYMONTHDAY=-1" : `BYMONTHDAY=${[28, 29, 30].filter((d) => d <= day).join(",")};BYSETPOS=-1`;
 }
 
 /** DTSTART must be an actual occurrence. */

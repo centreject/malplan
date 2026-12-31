@@ -319,3 +319,43 @@ describe("what a file holds that malplan does not (2026-12-25)", () => {
     expect(again.items[0]?.when).toMatchObject({ kind: "recurring", rule: { freq: "lunarYearly", month: 3, day: 5 } });
   });
 });
+
+const monthly = (rule: Partial<Record<"day" | "nth" | "weekday", number>>) => ({ kind: "recurring", rule: { freq: "monthly", start: "2026-01-05", ...rule } });
+
+const doneTodo = (rule: string) =>
+  parseIcs(["BEGIN:VTODO", "UID:1", "SUMMARY:약", "DUE;VALUE=DATE:20260105", rule, "STATUS:COMPLETED", "END:VTODO"].join("\r\n"), "Asia/Seoul", "c");
+
+describe("rules other calendars write (2026-12-31)", () => {
+  test.each([
+    ["the last day of the month", "FREQ=MONTHLY;BYMONTHDAY=-1", monthly({ day: 31 })],
+    ["the last day, as Outlook spells it", "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", monthly({ day: 31 })],
+    ["malplan's own 30일", "FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1", monthly({ day: 30 })],
+    ["the first Monday, as Outlook spells it", "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", monthly({ nth: 1, weekday: 1 })],
+    ["the last Friday", "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1", monthly({ nth: -1, weekday: 5 })],
+  ])("%s", (_name, rule, when) => {
+    expect(whenOf("DTSTART;VALUE=DATE:20260105", `RRULE:${rule}`)).toEqual(when);
+  });
+
+  test("the last day of February every year", () => {
+    expect(whenOf("DTSTART;VALUE=DATE:20260228", "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1")).toEqual({ kind: "recurring", rule: { freq: "yearly", month: 2, day: 29, start: "2026-02-28" } });
+  });
+
+  test("days malplan cannot say are not guessed", () => {
+    expect(whenOf("DTSTART;VALUE=DATE:20260105", "RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15")?.kind).toBe("single");
+    expect(whenOf("DTSTART;VALUE=DATE:20260105", "RRULE:FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=1")?.kind).toBe("single");
+    expect(whenOf("DTSTART;VALUE=DATE:20260105", "RRULE:FREQ=MONTHLY;BYDAY=MO")?.kind).toBe("single");
+  });
+
+  test("every other week with a Sunday depends on where the week starts", () => {
+    // Wed 2026-01-07. With weeks from Monday the next is Sun 01-11; malplan, from Sunday, would say 01-18.
+    expect(whenOf("DTSTART;VALUE=DATE:20260107", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SU")?.kind).toBe("single");
+    expect(whenOf("DTSTART;VALUE=DATE:20260107", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SU;WKST=SU")?.kind).toBe("recurring");
+    expect(whenOf("DTSTART;VALUE=DATE:20260107", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,FR")?.kind).toBe("recurring");
+    expect(whenOf("DTSTART;VALUE=DATE:20260107", "RRULE:FREQ=WEEKLY;BYDAY=WE,SU")?.kind).toBe("recurring");
+  });
+
+  test("a repeating to-do repeats, and one that cannot be read says so", () => {
+    expect(doneTodo("RRULE:FREQ=DAILY")).toMatchObject({ items: [{ kind: "task", when: { kind: "recurring", rule: { freq: "daily", start: "2026-01-05" } }, done: [] }], warnings: [] });
+    expect(doneTodo("RRULE:FREQ=HOURLY")).toMatchObject({ items: [{ when: { kind: "single" }, done: ["2026-01-05"] }], warnings: ["약: 반복 규칙을 읽지 못해 첫 날만 가져왔습니다."] });
+  });
+});

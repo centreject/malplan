@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { addDays, dayNumber, daysInMonth, isRealDate, weekdayOf, type IsoDate, type Weekday } from "./date";
 import type { Item, ItemTime, ItemWhen } from "./item";
 import { expand, type Recurrence } from "./recurrence";
-import { SLOT_START } from "./schedule";
+import { SLOT_START, doneKey } from "./schedule";
 import type { ClockTime } from "../parse/parseKorean";
 
 export type IcsImport = { items: Item[]; warnings: string[] };
@@ -44,7 +44,7 @@ export function parseIcs(text: string, zone: string, categoryId: string): IcsImp
     }
 
     const title = summary === "" ? "(제목 없음)" : summary;
-    const built = component.kind === "VEVENT" ? eventWhen(props, zone, title, warnings) : todoWhen(props, zone);
+    const built = component.kind === "VEVENT" ? eventWhen(props, zone, title, warnings) : todoWhen(props, zone, title, warnings);
 
     if (built === undefined) {
       warnings.push(`${title}: 날짜를 읽지 못해 건너뛰었습니다.`);
@@ -72,7 +72,10 @@ export function parseIcs(text: string, zone: string, categoryId: string): IcsImp
     if (note !== "") item.note = note;
 
     if (component.kind === "VTODO" && first("STATUS")?.value.toUpperCase() === "COMPLETED") {
-      item.done = [item.when.kind === "single" ? item.when.date : "done"];
+      const key = doneKey(item, undefined);
+
+      // None for a repeating one: which of its days was done, the file does not say.
+      item.done = key === undefined ? [] : [key];
     }
 
     items.push(item);
@@ -150,7 +153,7 @@ function eventWhen(props: Property[], zone: string, title: string, warnings: str
   return { when: { kind: "single", date: start.date }, time };
 }
 
-function todoWhen(props: Property[], zone: string): Built | undefined {
+function todoWhen(props: Property[], zone: string, title: string, warnings: string[]): Built | undefined {
   const dueProp = props.find((p) => p.name === "DUE") ?? props.find((p) => p.name === "DTSTART");
 
   if (dueProp === undefined) {
@@ -159,7 +162,18 @@ function todoWhen(props: Property[], zone: string): Built | undefined {
 
   const due = moment(dueProp, zone);
 
-  return due === undefined ? undefined : { when: { kind: "single", date: due.date }, time: timeOf(due, undefined) };
+  if (due === undefined) {
+    return undefined;
+  }
+
+  const rrule = props.find((p) => p.name === "RRULE");
+  const rule = rrule === undefined ? undefined : recurrence(rrule.value, due.date, zone, props);
+
+  if (rrule !== undefined && rule === undefined) {
+    warnings.push(`${title}: 반복 규칙을 읽지 못해 첫 날만 가져왔습니다.`);
+  }
+
+  return { when: rule === undefined ? { kind: "single", date: due.date } : { kind: "recurring", rule }, time: timeOf(due, undefined) };
 }
 
 function timeOf(start: Moment, end: Moment | undefined): ItemTime {
@@ -355,7 +369,7 @@ function recurrence(value: string, start: IsoDate, zone: string, props: Property
     return [key.trim().toUpperCase(), val.trim().toUpperCase()] as const;
   }));
 
-  const known = new Set(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "UNTIL", "COUNT", "WKST"]);
+  const known = new Set(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "UNTIL", "COUNT", "WKST"]);
 
   if ([...parts.keys()].some((key) => !known.has(key))) {
     return undefined;
@@ -411,10 +425,11 @@ type Base = { start: IsoDate; interval?: number };
 function ruleOfFreq(parts: ReadonlyMap<string, string>, base: Base, start: IsoDate): Recurrence | undefined {
   const byDay = parts.get("BYDAY")?.split(",").filter((d) => d !== "") ?? [];
   const monthDay = parts.get("BYMONTHDAY");
+  const position = parts.get("BYSETPOS");
   const [, month, day] = start.split("-").map(Number);
 
   // BYMONTH limits the other frequencies to some months, which their malplan rules cannot say.
-  if (parts.has("BYMONTH") && parts.get("FREQ") !== "YEARLY") {
+  if ((parts.has("BYMONTH") && parts.get("FREQ") !== "YEARLY") || (position !== undefined && parts.get("FREQ") !== "MONTHLY")) {
     return undefined;
   }
 
@@ -426,28 +441,31 @@ function ruleOfFreq(parts: ReadonlyMap<string, string>, base: Base, start: IsoDa
 
       if (weekdays.some((d) => d === undefined)) return undefined;
 
+      // malplan's weeks start on Sunday: in every other week from Monday, Sunday belongs with the days before it.
+      if (base.interval !== undefined && weekdays.length > 1 && weekdays.includes(0) && parts.get("WKST") !== "SU") return undefined;
+
       // SAFETY: the line above returned when any day was unknown.
       return { ...base, freq: "weekly", weekdays: (weekdays.length === 0 ? [weekdayOf(start)] : weekdays) as Weekday[] };
     }
 
     case "MONTHLY": {
       if (byDay.length === 1) {
-        const match = /^\+?(-1|[1-4])(SU|MO|TU|WE|TH|FR|SA)$/.exec(byDay[0] ?? "");
+        // "1MO", or as Outlook writes it, "MO" with BYSETPOS=1.
+        const match = /^\+?(-1|[1-4])(SU|MO|TU|WE|TH|FR|SA)$/.exec(`${position ?? ""}${byDay[0]}`);
         const weekday = BYDAY.get(match?.[2] ?? "");
 
         return match === null || weekday === undefined ? undefined : { ...base, freq: "monthly", nth: Number(match[1]), weekday };
       }
 
-      const dayOfMonth = Number(monthDay ?? day);
+      const dayOfMonth = lastOfDays(monthDay, position) ?? (position === undefined ? Number(monthDay ?? day) : NaN);
 
       return byDay.length === 0 && Number.isInteger(dayOfMonth) && dayOfMonth >= 1 && dayOfMonth <= 31 ? { ...base, freq: "monthly", day: dayOfMonth } : undefined;
     }
 
     case "YEARLY": {
       const m = Number(parts.get("BYMONTH") ?? month);
-      const d = Number(monthDay ?? day);
-
       // 2/29 is a real yearly date (leap years only); 2/30 is not. 2028 is a leap year.
+      const d = monthDay === "-1" ? daysInMonth(2028, m) : Number(monthDay ?? day);
       const real = Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(d) && d >= 1 && d <= daysInMonth(2028, m);
 
       return byDay.length === 0 && real ? { ...base, freq: "yearly", month: m, day: d } : undefined;
@@ -456,6 +474,18 @@ function ruleOfFreq(parts: ReadonlyMap<string, string>, base: Base, start: IsoDa
     default:
       return undefined;
   }
+}
+
+/**
+ * "-1", and "28,29,30" with BYSETPOS=-1 (the last of those the month has): a day that falls on a shorter month's last
+ * one, as malplan's own does.
+ */
+function lastOfDays(monthDay: string | undefined, position: string | undefined): number | undefined {
+  if (monthDay === "-1") {
+    return position === undefined ? 31 : undefined;
+  }
+
+  return position === "-1" && /^28(?:,29(?:,30(?:,31)?)?)?$/.test(monthDay ?? "") ? Number(monthDay?.slice(-2)) : undefined;
 }
 
 /** The date of the COUNT-th occurrence; undefined when it is not reached in COUNT_SEARCH_DAYS. */

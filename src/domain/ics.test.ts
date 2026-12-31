@@ -73,6 +73,18 @@ test("monthly last Friday and yearly rules", () => {
     .toContain("RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=2");
 });
 
+test.each([
+  [{ freq: "monthly", day: 28 }, "FREQ=MONTHLY;BYMONTHDAY=28"],
+  [{ freq: "monthly", day: 29 }, "FREQ=MONTHLY;BYMONTHDAY=28,29;BYSETPOS=-1"],
+  [{ freq: "monthly", day: 30 }, "FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1"],
+  [{ freq: "monthly", day: 31, interval: 2 }, "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=-1"],
+  [{ freq: "yearly", month: 2, day: 29 }, "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"],
+  [{ freq: "yearly", month: 4, day: 31 }, "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=-1"],
+  [{ freq: "yearly", month: 12, day: 31 }, "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=31"],
+] as const)("%o falls on the last day of a month without that day in other calendars too", (rule, text) => {
+  expect(lines([item({ when: { kind: "recurring", rule: { ...rule, start: "2026-01-01" } } })])).toContain(`RRULE:${text}`);
+});
+
 test("undated task becomes a VTODO; text is escaped", () => {
   const out = lines([item({ kind: "task", when: { kind: "none" }, title: "책, 반납; 하기", note: "줄1\n줄2" })]);
 
