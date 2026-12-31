@@ -259,7 +259,7 @@ function fieldsOf(fields: EntityFields): Map<string, Json> {
 function canonical(value: Json): string {
   return JSON.stringify(value, (_key, inner: Json) =>
     inner !== null && !Array.isArray(inner) && inner instanceof Object
-      ? Object.fromEntries(Object.entries(inner).toSorted(([a], [b]) => a.localeCompare(b)))
+      ? Object.fromEntries(Object.entries(inner).toSorted(([a], [b]) => (a < b ? -1 : 1)))
       : inner,
   );
 }
@@ -281,19 +281,35 @@ export function reuseUnchanged(prev: Board, next: Board): Board {
   };
 }
 
-/** An item as comparable text: key order and absent optional fields do not count. */
+/** An item as comparable text: key order and absent optional fields do not count. Remembered: items are never mutated. */
 function itemText(item: Item): string {
+  const known = itemTexts.get(item);
+
+  if (known !== undefined) {
+    return known;
+  }
+
   // SAFETY: items are plain data (strings, numbers, arrays, plain objects); JSON round-trips them.
-  return canonical(JSON.parse(JSON.stringify(item)) as Json);
+  const text = canonical(JSON.parse(JSON.stringify(item)) as Json);
+
+  itemTexts.set(item, text);
+
+  return text;
 }
+
+const itemTexts = new WeakMap<Item, string>();
 
 /** Lookup of field names still stored on disk for an entity id (used to clear stale fields when reviving a deleted id). */
 export type KnownFields = (entity: EntityKind, id: string) => readonly string[];
 
 /** The minimal set of field writes and removals that turns `prev` into `next`. */
 export function boardChanges(prev: Board, next: Board, knownFields?: KnownFields): BoardChange[] {
-  const before = boardRecords(prev);
-  const after = boardRecords(next);
+  // A click changes an item or two of hundreds. One both boards hold as the same object cannot differ (items are
+  // never mutated), and writing every item out to compare it took longer than the rest of the click.
+  const previous = new Set(prev.items);
+  const shared = new Set(next.items.filter((item) => previous.has(item)));
+  const before = boardRecords({ ...prev, items: prev.items.filter((item) => !shared.has(item)) });
+  const after = boardRecords({ ...next, items: next.items.filter((item) => !shared.has(item)) });
 
   return (["category", "tab", "item"] as const).flatMap((entity) => {
     const changes: BoardChange[] = [];

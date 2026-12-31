@@ -766,18 +766,18 @@ test("refresh skips reading when nothing in the folder changed", async () => {
   await a.load();
   await b.load();
   await b.set("item", "b1", "title", "from b");
-  await a.refresh();
+  expect(await a.refresh()).toBe(true);
   expect(ids(a)).toEqual(["b1"]);
 
   const before = folder.reads;
 
-  await a.refresh();
+  expect(await a.refresh()).toBe(false);
   expect(folder.reads).toBe(before);
 
   // Our own write changes the folder too: the next refresh reads, and sees b's newer edit with it.
   await a.set("item", "a1", "title", "from a");
   await b.set("item", "b2", "title", "from b again");
-  await a.refresh();
+  expect(await a.refresh()).toBe(true);
   expect(folder.reads).toBeGreaterThan(before);
   expect(ids(a)).toEqual(["a1", "b1", "b2"]);
 });

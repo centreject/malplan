@@ -78,6 +78,17 @@ describe("boardChanges", () => {
     expect(boardChanges(board, next)).toEqual([{ entity: "item", id: "mail", field: "", value: null, remove: true }]);
   });
 
+  test("skipping the items both boards share changes nothing in the result", () => {
+    const kept: Item = { ...mailing, id: "kept", done: [] };
+    const gone: Item = { ...mailing, id: "gone" };
+    const before: Board = { ...board, items: [mailing, kept, gone] };
+    const after: Board = { ...board, items: [{ ...mailing, title: "새 제목", done: [] }, kept, { ...mailing, id: "new" }] };
+    const changes = boardChanges(before, after);
+
+    expect(changes).toEqual(boardChanges(structuredClone(before), structuredClone(after)));
+    expect(new Set(changes.map((change) => change.id))).toEqual(new Set(["mail", "gone", "new"]));
+  });
+
   test("moving a tab rewrites order fields only", () => {
     const next: Board = { ...board, tabs: [workTab, allTab] };
 

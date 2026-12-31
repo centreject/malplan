@@ -170,14 +170,17 @@ export class SyncStore {
   /**
    * Re-reads other devices' files (and a snapshot another device may have written), unless nothing in the folder
    * changed since the last refresh. Our own writes change it too, so the read after them is not skipped.
+   * Returns whether it read: if not, whatever was made of the last read still holds.
    */
-  async refresh(): Promise<void> {
+  async refresh(): Promise<boolean> {
     const stamp = await this.#backend.stamp?.().catch(() => undefined);
 
-    if (stamp !== undefined && stamp === this.#stamp) return;
+    if (stamp !== undefined && stamp === this.#stamp) return false;
 
     await this.load();
     this.#stamp = stamp;
+
+    return true;
   }
 
   set(entity: EntityKind, id: string, field: string, value: Json): Promise<void> {

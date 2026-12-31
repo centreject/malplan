@@ -54,6 +54,17 @@ function topicWords(text: string, today: IsoDate): string[] {
   return (text.match(/[가-힣]{2,}/g) ?? []).filter((word) => !GENERIC_WORDS.has(word) && !hasDateOrTime(word, today));
 }
 
+/** topicWords of the kept fixes, at most 100: each was parsed word by word again on every focus and every Enter. */
+const fixWords = new Map<string, string[]>();
+
+function topicWordsOfFix(input: string, today: IsoDate): string[] {
+  const words = fixWords.get(input) ?? topicWords(input, today);
+
+  fixWords.set(input, words);
+
+  return words;
+}
+
 /** Equal words, or one starting with the other ("결혼식" / "결혼식장"), so attached particles still match. */
 function sharesWord(a: string[], b: string[]): boolean {
   return a.some((x) => b.some((y) => x.startsWith(y) || y.startsWith(x)));
@@ -70,7 +81,7 @@ const RECENT_CORRECTIONS = 3;
 export function pickCorrections(corrections: Correction[], input: string, today: IsoDate): Correction[] {
   const words = topicWords(input, today);
   const recent = corrections.slice(-RECENT_CORRECTIONS);
-  const similar = corrections.filter((c) => !recent.includes(c) && sharesWord(words, topicWords(c.input, today))).slice(-SIMILAR_CORRECTIONS);
+  const similar = corrections.filter((c) => !recent.includes(c) && sharesWord(words, topicWordsOfFix(c.input, today))).slice(-SIMILAR_CORRECTIONS);
 
   return [...recent, ...similar];
 }

@@ -135,8 +135,21 @@ export function useBoard(seed: () => Board) {
 
       // An edit made meanwhile, or one still waiting to be saved, is not in what was read; showing it
       // would revert the screen. The next reload shows both.
-      if (edits.current === editsBefore && outbox.size === 0 && boardChanges(current.current, loaded.board).length > 0) {
-        show(reuseUnchanged(current.current, loaded.board));
+      if (edits.current !== editsBefore || outbox.size > 0) {
+        return;
+      }
+
+      const next = reuseUnchanged(current.current, loaded.board);
+
+      if (boardChanges(current.current, next).length > 0) {
+        show(next);
+      }
+    };
+
+    /** Reads the folder and shows it, unless nothing in it changed. */
+    const refresh = async () => {
+      if ((await target.refresh()) && store.current === target) {
+        apply();
       }
     };
 
@@ -155,8 +168,10 @@ export function useBoard(seed: () => Board) {
       }
 
       await flush(target);
+      // What is here first (an item the MCP server just added): a slow network must not hold it back.
+      await refresh();
 
-      // Drive first, so the refresh reads what came down. Offline or signed out at Google: the folder still works.
+      // Offline or signed out at Google: the folder still works.
       const activeDrive = driveRef.current;
 
       if (activeDrive !== undefined && backend.current !== undefined && !driveAuthExpired.current) {
@@ -180,9 +195,9 @@ export function useBoard(seed: () => Board) {
         }
 
         rounded = true;
+        await refresh();
       }
 
-      await target.refresh();
       // Cheap unless due; the app stays open for days, so startup alone is not enough.
       await target.compactIfDue(COMPACT_THRESHOLD).catch(() => false);
     });
@@ -191,13 +206,7 @@ export function useBoard(seed: () => Board) {
 
     // A failed read (an offline NAS, a locked file) shows on the main screen until a later reload succeeds.
     const settle = run.then(
-      () => {
-        setLoadFailed(false);
-
-        if (store.current === target) {
-          apply();
-        }
-      },
+      () => setLoadFailed(false),
       (error: Error | string) => {
         report(`reload failed: ${errorText(error)}`);
         setLoadFailed(true);
