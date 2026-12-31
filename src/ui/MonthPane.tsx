@@ -10,7 +10,7 @@ import { WEEKDAY_NAMES, startLabel } from "./format";
 import { ItemMark, PaneHeader } from "./parts";
 import { MonthPicker } from "./MonthPicker";
 import { CategoryChecklist } from "./TabEditor";
-import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { dropDay, startDrag } from "./dragItem";
 import { placeList } from "./unfoldList";
 
 type MonthPaneProps = {
@@ -310,26 +310,7 @@ export function MonthPane(props: MonthPaneProps) {
               ].join(" ")}
               data-date={date}
               onContextMenu={(event) => openDayMenu(event, date)}
-              onDragOver={(event) => {
-                if (isItemDrag(event)) {
-                  event.preventDefault();
-                  setDropOn(date);
-                }
-              }}
-              onDragLeave={(event) => {
-                // Into a child of this day is still over it.
-                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropOn(undefined);
-              }}
-              onDrop={(event) => {
-                const item = droppedItem(event);
-
-                setDropOn(undefined);
-
-                if (item !== undefined) {
-                  event.preventDefault();
-                  props.onMove(item.id, item.date, date);
-                }
-              }}
+              {...dropDay(date, setDropOn, props.onMove)}
               // The list is inside the cell, so this fires only once the pointer leaves both (and the list's margin).
               // The right-click menu opens under the pointer, which is no leaving.
               onMouseLeave={() => {

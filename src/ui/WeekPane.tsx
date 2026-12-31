@@ -4,7 +4,7 @@ import { partsOf, weekdayOf, type IsoDate } from "../domain/date";
 import type { Category, Item } from "../domain/item";
 import { occurrencesOn, type Occurrence } from "../domain/schedule";
 import { shortDate, startLabel, weekdayName } from "./format";
-import { droppedItem, isItemDrag, startDrag } from "./dragItem";
+import { dropDay, startDrag } from "./dragItem";
 import { useWholeRows } from "./fitRows";
 import { ItemMark, PaneHeader } from "./parts";
 
@@ -65,26 +65,7 @@ export function WeekPane(props: WeekPaneProps) {
               key={date}
               className={`week-day ${date === props.today ? "is-today" : ""} ${date === props.selected ? "is-selected" : ""} ${date === dropOn ? "is-drop" : ""}`}
               onContextMenu={(event) => openDayMenu(event, date)}
-              onDragOver={(event) => {
-                if (isItemDrag(event)) {
-                  event.preventDefault();
-                  setDropOn(date);
-                }
-              }}
-              onDragLeave={(event) => {
-                // Into a child of this day is still over it.
-                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropOn(undefined);
-              }}
-              onDrop={(event) => {
-                const item = droppedItem(event);
-
-                setDropOn(undefined);
-
-                if (item !== undefined) {
-                  event.preventDefault();
-                  props.onMove(item.id, item.date, date);
-                }
-              }}
+              {...dropDay(date, setDropOn, props.onMove)}
             >
               <button type="button" className={`week-head ${tone}`} onClick={() => props.onSelect(date)}>
                 <span className="week-weekday">{weekdayName(date)}</span>
