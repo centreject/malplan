@@ -9,21 +9,27 @@ export type SearchResult = { item: Item; date: IsoDate | undefined };
 const LOOKAHEAD_DAYS = 400;
 
 /**
- * Items whose title, place, note or category name contain the query. Upcoming results come first (soonest
- * first), then past ones (latest first), then undated. `all` returns every item (for tests/lists).
+ * Items whose title, place, note, category name or a checklist step contain the query, spaces aside ("정기검진" finds
+ * "정기 검진"), or every word of it, each in any of them ("치과 강남"). Upcoming results come first (soonest first), then
+ * past ones (latest first), then undated. `all` returns every item (for tests/lists).
  */
 export function searchItems(items: Item[], query: string, today: IsoDate, options: { categories?: Category[]; all?: boolean } = {}): SearchResult[] {
-  const needle = query.trim().toLowerCase();
+  const words = query.toLowerCase().split(/\s+/).filter((word) => word !== "");
 
-  if (needle === "" && options.all !== true) {
+  if (words.length === 0 && options.all !== true) {
     return [];
   }
 
   const categoryName = new Map((options.categories ?? []).map((c) => [c.id, c.name]));
 
-  const hits = items.filter((item) =>
-    [item.title, item.place ?? "", item.note ?? "", categoryName.get(item.categoryId) ?? "", ...(item.checklist ?? []).map((entry) => entry.text)].some((text) => text.toLowerCase().includes(needle)),
-  );
+  const hits = items.filter((item) => {
+    const texts = [item.title, item.place ?? "", item.note ?? "", categoryName.get(item.categoryId) ?? "", ...(item.checklist ?? []).map((entry) => entry.text)]
+      .map((text) => text.toLowerCase().replace(/\s/g, ""));
+
+    const has = (word: string) => texts.some((text) => text.includes(word));
+
+    return has(words.join("")) || words.every(has);
+  });
 
   return hits
     .map((item) => ({ item, date: nearestDate(item, today) }))

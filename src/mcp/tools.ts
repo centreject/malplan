@@ -1,6 +1,6 @@
 // What the malplan MCP server can do, over a sync store. No MCP or Node here, so it runs in tests.
 // Dates are always read by the app's own parser from a Korean sentence: the calling model never computes them.
-import { cardErrors, cardFromItem, cardFromParse, commitCards, itemFromCard, type Card } from "../domain/card";
+import { cardErrors, cardFromItem, cardFromParse, commitCards, itemFromCard, splitInput, type Card, type Draft } from "../domain/card";
 import { addDays, weekdayOf, type IsoDate } from "../domain/date";
 import { GUESS_TEXT, WEEKDAY_NAMES, recurrenceLabel, shortDate, timeLabel } from "../domain/format";
 import type { Category, Item } from "../domain/item";
@@ -78,13 +78,26 @@ export function findSchedule(board: Board, query: string, today: IsoDate): strin
     : results.map(({ item, date }) => `- ${describe(item, board.categories, today)}${date === undefined ? "" : ` (다음: ${day(date)})`} id=${item.id}`).join("\n");
 }
 
-type ParsedSentence = { card: Card; problems: string[] };
+type ParsedSentence = { drafts: Draft[]; problems: string[] };
 
-/** `nowMinutes`: the current minute, for "10분 후". */
-function cardOf(board: Board, sentence: string, today: IsoDate, nowMinutes?: number): ParsedSentence {
-  const card = cardFromParse(parseKorean(sentence, today, nowMinutes), today, board.categories);
+/**
+ * One draft per item the app's input box would make of the sentence: "내일 3시 치과, 금요일 회의" is two. `nowMinutes`:
+ * the current minute, for "10분 후".
+ */
+function draftsOf(board: Board, sentence: string, today: IsoDate, makeId: () => string, nowMinutes?: number): ParsedSentence {
+  const parts = splitInput(sentence, today, nowMinutes);
 
-  return { card, problems: Object.values(cardErrors(card)) };
+  const drafts = (parts.length === 0 ? [sentence] : parts).map((part) => ({
+    id: makeId(),
+    card: cardFromParse(parseKorean(part, today, nowMinutes), today, board.categories),
+  }));
+
+  return { drafts, problems: [...new Set(drafts.flatMap(({ card }) => Object.values(cardErrors(card))))] };
+}
+
+/** "저장했습니다: …", or the count and a line each. */
+function listed(head: string, lines: string[]): string {
+  return lines.length === 1 ? `${head}: ${lines[0]}` : `${head} ${lines.length}개:\n${lines.map((line) => `- ${line}`).join("\n")}`;
 }
 
 /** " · 추정: 날짜 확인" where the parser guessed, so the assistant can ask the user: there is no badge to see here. */
@@ -96,16 +109,29 @@ function guesses(card: Card): string {
 
 /** What add_schedule would save, without saving. */
 export function previewSchedule(board: Board, sentence: string, today: IsoDate, nowMinutes?: number): string {
-  const { card, problems } = cardOf(board, sentence, today, nowMinutes);
+  let count = 0;
+  const { drafts, problems } = draftsOf(board, sentence, today, () => `preview-${count++}`, nowMinutes);
 
   if (problems.length > 0) {
     return `저장할 수 없습니다: ${problems.join(" ")}`;
   }
 
-  const { items, categories } = commitCards([{ id: "preview", card }], [], board.categories, () => "preview");
-  const item = items[0];
+  return listed("저장하면", savedLines(board, drafts, today, () => "preview").lines);
+}
 
-  return item === undefined ? "읽을 수 없는 문장입니다." : `저장하면: ${describe(item, categories, today)}${guesses(card)}`;
+type SavedDrafts = { next: Board; lines: string[] };
+
+/** The board with the drafts saved, and a line for each. */
+function savedLines(board: Board, drafts: Draft[], today: IsoDate, makeId: () => string): SavedDrafts {
+  const { items, categories } = commitCards(drafts, board.items, board.categories, makeId);
+
+  const lines = drafts.flatMap(({ id, card }) => {
+    const item = items.find((i) => i.id === id);
+
+    return item === undefined ? [] : [`${describe(item, categories, today)}${guesses(card)}`];
+  });
+
+  return { next: { ...board, items, categories }, lines };
 }
 
 export type Saved = { text: string; next: Board };
@@ -119,20 +145,17 @@ export async function addSchedule(
   makeId: () => string,
   nowMinutes?: number,
 ): Promise<Saved> {
-  const { card, problems } = cardOf(board, sentence, today, nowMinutes);
+  const { drafts, problems } = draftsOf(board, sentence, today, makeId, nowMinutes);
 
   if (problems.length > 0) {
     return { text: `저장하지 않았습니다: ${problems.join(" ")}`, next: board };
   }
 
-  const id = makeId();
-  const committed = commitCards([{ id, card }], board.items, board.categories, makeId);
-  const next = { ...board, items: committed.items, categories: committed.categories };
-  const item = next.items.find((i) => i.id === id);
+  const { next, lines } = savedLines(board, drafts, today, makeId);
 
   await store.setMany(boardWrites(board, next));
 
-  return { text: item === undefined ? "저장했습니다." : `저장했습니다: ${describe(item, next.categories, today)}${guesses(card)} id=${id}`, next };
+  return { text: listed("저장했습니다", lines.map((line, index) => `${line} id=${drafts[index]?.id ?? ""}`)), next };
 }
 
 /** Marks a task done; a repeating task needs the occurrence date. */

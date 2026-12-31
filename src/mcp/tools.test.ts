@@ -219,3 +219,19 @@ describe("guesses are passed on (2026-12-25)", () => {
     expect((await addSchedule(store, board, "2월 30일 모임", today, () => "f1")).text).toBe("저장했습니다: 2월 30일 모임 · 10/5(월) · 미정 · 회사 · 일정 · 추정: 날짜 확인 id=f1");
   });
 });
+
+describe("one sentence with several items (2026-12-31)", () => {
+  const two = "내일 오후 3시 회사 회의, 금요일 치과";
+
+  test("comes in as the app's input box would split it", async () => {
+    const { store, board } = await seeded();
+    const ids = ["a", "b"];
+
+    expect(previewSchedule(board, two, today)).toBe("저장하면 2개:\n- 회사 회의 · 10/6(화) · 15:00 · 회사 · 일정\n- 치과 · 10/9(금) · 미정 · 회사 · 일정");
+
+    const saved = await addSchedule(store, board, two, today, () => ids.shift() ?? "x");
+
+    expect(saved.text).toBe("저장했습니다 2개:\n- 회사 회의 · 10/6(화) · 15:00 · 회사 · 일정 id=a\n- 치과 · 10/9(금) · 미정 · 회사 · 일정 id=b");
+    expect((await loadBoard(store)).items.map((item) => item.title).toSorted()).toEqual(["치과", "회사 회의"]);
+  });
+});

@@ -9,7 +9,7 @@ import { NO_REMINDER } from "../domain/reminders";
 import type { SeriesScope } from "../domain/series";
 import type { Slot } from "../parse/parseKorean";
 import { applyExtraction, type EditedField, type Extraction } from "../llm/extract";
-import { GUESS_TEXT, REMINDER_LEADS, SLOT_NAMES, WEEKDAY_NAMES, leadText, shortDate } from "./format";
+import { GUESS_TEXT, REMINDER_LEADS, SLOT_NAMES, WEEKDAY_NAMES, leadText, monthDayLabel, shortDate } from "./format";
 
 type ConfirmDialogProps = {
   /** Cards to start from: parsed input (new) or one existing item (edit). */
@@ -557,7 +557,7 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
           </label>
 
           {card.freq === "monthlyDay" && (
-            <NumberSelect label="매월 며칠" values={DAYS} suffix="일" value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
+            <NumberSelect label="매월 며칠" values={DAYS} name={monthDayLabel} value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
           )}
 
           {card.freq === "monthlyNth" && (
@@ -587,15 +587,15 @@ function RepeatFields({ card, set, id, invalid, error }: RepeatFieldsProps) {
 
           {card.freq === "yearly" && (
             <>
-              <NumberSelect label="매년 몇 월" values={MONTHS} suffix="월" value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
-              <NumberSelect label="매년 며칠" values={DAYS} suffix="일" value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
+              <NumberSelect label="매년 몇 월" values={MONTHS} name={monthName} value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
+              <NumberSelect label="매년 며칠" values={DAYS} name={dayName} value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
             </>
           )}
 
           {card.freq === "lunarYearly" && (
             <>
-              <NumberSelect label="음력 몇 월" values={MONTHS} suffix="월" value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
-              <NumberSelect label="음력 며칠" values={LUNAR_DAYS} suffix="일" value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
+              <NumberSelect label="음력 몇 월" values={MONTHS} name={monthName} value={card.yearMonth} onChange={(yearMonth) => set({ yearMonth })} />
+              <NumberSelect label="음력 며칠" values={LUNAR_DAYS} name={dayName} value={card.monthDay} onChange={(monthDay) => set({ monthDay })} />
               <LunarNext month={card.yearMonth} day={card.monthDay} from={card.date} />
             </>
           )}
@@ -756,10 +756,15 @@ function Segmented<T extends string>({ name, labelledBy, value, options, onChang
   );
 }
 
+const monthName = (month: number) => `${month}월`;
+
+const dayName = (day: number) => `${day}일`;
+
 type NumberSelectProps = {
   label: string;
   values: number[];
-  suffix: string;
+  /** How an option reads: "5월", "말일". */
+  name: (value: number) => string;
   value: number;
   onChange: (value: number) => void;
 };
@@ -775,11 +780,11 @@ function LunarNext({ month, day, from }: { month: number; day: number; from: Iso
   return <span className="cf-hint">{next === undefined ? "2050년 이후는 계산하지 않습니다" : `다음: ${shortDate(next)}`}</span>;
 }
 
-function NumberSelect({ label, values, suffix, value, onChange }: NumberSelectProps) {
+function NumberSelect({ label, values, name, value, onChange }: NumberSelectProps) {
   return (
     <select className="cf-input cf-select num" value={value} onChange={(event) => onChange(Number(event.target.value))} aria-label={label}>
       {values.map((n) => (
-        <option key={n} value={n}>{n}{suffix}</option>
+        <option key={n} value={n}>{name(n)}</option>
       ))}
     </select>
   );

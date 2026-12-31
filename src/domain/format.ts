@@ -43,6 +43,11 @@ export function nthWeekdayLabel(nth: number, weekday: Weekday): string {
   return `${nth === -1 ? "마지막" : `${nth}째`} ${WEEKDAY_NAMES[weekday]}요일`;
 }
 
+/** "25일" of every month; 31일 is the last day of each, long or short, so it says so. */
+export function monthDayLabel(day: number): string {
+  return day === 31 ? "말일" : `${day}일`;
+}
+
 export function shortDate(date: IsoDate): string {
   const { month, day } = partsOf(date);
 
@@ -74,7 +79,7 @@ export function recurrenceLabel(rule: Recurrence, today?: IsoDate): string {
     }
 
     case "monthly": {
-      const on = "day" in rule ? `${rule.day}일` : nthWeekdayLabel(rule.nth, rule.weekday);
+      const on = "day" in rule ? monthDayLabel(rule.day) : nthWeekdayLabel(rule.nth, rule.weekday);
 
       return `${every("개월", "매월")} ${on}${until}`;
     }

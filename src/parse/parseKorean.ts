@@ -132,7 +132,8 @@ const FROM_TO = new RegExp(
 
 /** "3시에서 5시까지", "20일부터 25일 사이에": as 부터 … 까지. Not "서울에서 부산까지". */
 function spellFromTo(text: string): string {
-  return text.replace(CHANGED_FROM, "").replace(FROM_TO, "부터 $1까지");
+  // Most sentences have neither word: the look around every letter for a day or a time is saved.
+  return !/에서|사이/.test(text) ? text : text.replace(CHANGED_FROM, "").replace(FROM_TO, "부터 $1까지");
 }
 
 /** What a cut leaves: an en space. \s takes it for any other, so the rules read on, and it marks where a particle may be left. */

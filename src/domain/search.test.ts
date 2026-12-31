@@ -76,3 +76,13 @@ test("multi-year and far-future repeating items rank as upcoming, not past", () 
     ["지난 검진", "2026-09-01"],
   ]);
 });
+
+test("spaces do not matter, and several words may be in different fields", () => {
+  const visit: Item = { id: "v", title: "치과 정기 검진", kind: "event", categoryId: "c", when: { kind: "single", date: "2026-10-20" }, time: { kind: "undecided" }, done: [], place: "강남역 3층" };
+  const found = (query: string) => searchItems([visit], query, "2026-10-05").length;
+
+  expect(found("정기검진")).toBe(1);
+  expect(found("강남 역")).toBe(1);
+  expect(found("치과 강남")).toBe(1);
+  expect(found("치과 서초")).toBe(0);
+});
