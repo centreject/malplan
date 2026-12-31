@@ -8,7 +8,7 @@ import { loadStored, saveStored } from "../storage/localStore";
 import type { Now } from "./useNow";
 
 const SettingsSchema = v.object({
-  enabled: v.optional(v.boolean(), false),
+  enabled: v.optional(v.boolean(), true),
   lead: v.optional(v.number(), 10),
 });
 
