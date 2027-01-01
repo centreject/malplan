@@ -2,7 +2,8 @@
 
 ## 0.2.40 (2027-01-01)
 
-- No white window at start. The window came up white for half a second or more at every start. Now it opens once its content is there, at its saved place and in the colour of the chosen theme. That is about half a second later than before; on a busy PC it can take a few seconds.
+- No white window at start. The window came up white for half a second or more at every start. Now it opens once its content is there, in the colour of the chosen theme. That is about half a second later than before, or a few seconds on a PC that is out of memory.
+- The window opens at its saved place and size. Before, it came up at the default place and then jumped.
 
 ## 0.2.39 (2027-01-01)
 
