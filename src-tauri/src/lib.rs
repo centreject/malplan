@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent, Wry};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
@@ -112,6 +114,23 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_delete,
         ])
+        // The window starts hidden (tauri.conf.json): shown before its page is there, it is white for half a second
+        // at every start, whatever the theme. The first frame still takes a moment after that, so the window gets
+        // the theme's colour first. This comes for a page that failed to load, too; that one has no colour.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let app = webview.app_handle().clone();
+                let _ = webview.eval_with_callback(
+                    "getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()",
+                    move |answer| {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.set_background_color(serde_json::from_str::<Color>(&answer).ok());
+                            let _ = window.show();
+                        }
+                    },
+                );
+            }
+        })
         .setup(|app| {
             if llm_server::remove_old_models(app.handle()) {
                 app.state::<model_download::Download>().mark_replaced();
