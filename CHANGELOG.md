@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.40 (2027-01-01)
+
+- No white window at start. The window came up white for half a second or more at every start. Now it opens once its content is there, at its saved place and in the colour of the chosen theme. That is about half a second later than before; on a busy PC it can take a few seconds.
+
 ## 0.2.39 (2027-01-01)
 
 - The tray menu has 일정 추가, which opens the window with the cursor in the input, and 일정 알림 받기, which switches reminders on and off.
