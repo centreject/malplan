@@ -6,9 +6,9 @@ mod sync_files;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent, Wry};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// Size and position only: a window hidden to the tray at quit must still open next time.
@@ -21,6 +21,14 @@ struct CloseToTray(AtomicBool);
 #[tauri::command]
 fn set_close_to_tray(state: tauri::State<CloseToTray>, enabled: bool) {
     state.0.store(enabled, Ordering::Relaxed);
+}
+
+/// The tray menu's reminder check. The frontend owns this setting too, and pushes it here the same way.
+struct RemindersItem(CheckMenuItem<Wry>);
+
+#[tauri::command]
+fn set_tray_reminders(state: tauri::State<RemindersItem>, enabled: bool) -> Result<(), String> {
+    state.0.set_checked(enabled).map_err(|e| e.to_string())
 }
 
 fn show_main(app: &AppHandle) {
@@ -82,6 +90,7 @@ pub fn run() {
         .manage(oauth::Redirect::default())
         .invoke_handler(tauri::generate_handler![
             set_close_to_tray,
+            set_tray_reminders,
             sync_files::sync_default_dir,
             sync_files::sync_list,
             sync_files::sync_stamp,
@@ -108,14 +117,28 @@ pub fn run() {
                 app.state::<model_download::Download>().mark_replaced();
             }
             let open = MenuItem::with_id(app, "open", "열기", true, None::<&str>)?;
+            let add = MenuItem::with_id(app, "add", "일정 추가", true, None::<&str>)?;
+            let reminders = CheckMenuItem::with_id(app, "reminders", "일정 알림 받기", true, false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let (above, below) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
+            let menu = Menu::with_items(app, &[&open, &add, &above, &reminders, &below, &quit])?;
+
+            app.manage(RemindersItem(reminders));
+
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("malplan")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_main(app),
+                    "add" => {
+                        show_main(app);
+                        let _ = app.emit("tray-add", ());
+                    }
+                    // The frontend changes the setting and pushes back what it now is.
+                    "reminders" => {
+                        let _ = app.emit("tray-reminders", ());
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })

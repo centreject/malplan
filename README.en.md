@@ -48,7 +48,7 @@ malplan is a Windows desktop app for appointments and to-dos. Dates and times ar
 - **Sync through a folder you choose** (local, NAS or a cloud-synced folder): each device writes its own log and changes merge per field.
 - **Google Drive sync**: PCs signed in to the same Google account under 마이페이지 → 저장 · 백업 share one schedule. It uses only malplan's own hidden space in your Drive and never sees your other files ([privacy policy](docs/privacy-policy.md), in Korean).
 - **AI tools (MCP)**: Claude Code, Claude Desktop, Gemini CLI, Antigravity and Codex can list, find, add, edit and delete schedules, and complete tasks.
-- Korean holidays (lunar included), reminders, search, ICS import and export, backups, tray, autostart, a global shortcut you choose.
+- Korean holidays (lunar included), reminders, search, ICS import and export, backups, tray (its menu adds an item and switches reminders), autostart, a global shortcut you choose.
 - Four themes (bus board, desk calendar, standard, high contrast), light and dark except high contrast (always dark), and three text sizes.
 
 ## How it works

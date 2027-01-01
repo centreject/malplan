@@ -58,10 +58,15 @@ export function closesToTray(settings: AppSettings): boolean {
   return settings.tray && settings.closeToTray;
 }
 
+/** Puts the cursor in the sentence input. */
+export function focusInput(): void {
+  document.getElementById("quick-add-input")?.focus();
+}
+
 /** Rust shows and focuses the window on the same press; here we only move focus to the input. */
 function focusQuickAdd(event: ShortcutEvent): void {
   if (event.state === "Pressed") {
-    document.getElementById("quick-add-input")?.focus();
+    focusInput();
   }
 }
 

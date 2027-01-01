@@ -35,7 +35,7 @@ import { HolidaySettings } from "./ui/HolidaySettings";
 import { loadApiKey, saveApiKey, useSpecialDays } from "./ui/specialDays";
 import { DisplaySettings, loadDisplay, saveDisplay } from "./ui/DisplaySettings";
 import { NotificationSettings } from "./ui/NotificationSettings";
-import { loadNotificationSettings, saveNotificationSettings, useReminders } from "./ui/notifications";
+import { loadNotificationSettings, notify, saveNotificationSettings, useReminders, type NotificationSettings as ReminderSettings } from "./ui/notifications";
 import { ListPage } from "./ui/ListPage";
 import { SearchDialog } from "./ui/SearchDialog";
 import { StorageSettings } from "./ui/StorageSettings";
@@ -51,6 +51,7 @@ import { WindowSettings } from "./ui/WindowSettings";
 import { shortcutStatus } from "./ui/appSettings";
 import { TodayPane } from "./ui/TodayPane";
 import { TopBar } from "./ui/TopBar";
+import { useTray } from "./ui/tray";
 import { useNow } from "./ui/useNow";
 import { WeekPane } from "./ui/WeekPane";
 import { WeekPicker } from "./ui/WeekPicker";
@@ -121,6 +122,22 @@ export default function App() {
   }, []);
 
   useReminders(items, now, notifications, persisted.ready && persisted.caughtUp);
+
+  const changeNotifications = (next: ReminderSettings) => {
+    setNotifications(next);
+    saveNotificationSettings(next);
+  };
+
+  useTray(notifications.enabled, () => {
+    const enabled = !notifications.enabled;
+
+    changeNotifications({ ...notifications, enabled });
+
+    // The menu has closed with nothing to see: turned on, it shows what it turned on.
+    if (enabled) {
+      notify("malplan", "일정 알림을 켰습니다.");
+    }
+  });
 
   const [selected, setSelected] = useState<IsoDate>(now.today);
   const [weekAnchor, setWeekAnchor] = useState<IsoDate>(now.today);
@@ -878,13 +895,7 @@ export default function App() {
             label: "알림",
             icon: Bell,
             content: (
-              <NotificationSettings
-                settings={notifications}
-                onChange={(next) => {
-                  setNotifications(next);
-                  saveNotificationSettings(next);
-                }}
-              />
+              <NotificationSettings settings={notifications} onChange={changeNotifications} />
             ),
           },
           { id: "window", label: "시작 · 창", icon: AppWindow, content: <WindowSettings /> },
