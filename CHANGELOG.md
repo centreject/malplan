@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.39 (2027-01-01)
+
+- The tray menu has 일정 추가, which opens the window with the cursor in the input, and 일정 알림 받기, which switches reminders on and off.
+- Parser, dates that were read wrong without a word: "3일 안에 제출" (the 3rd of next month), "20일에서 22일까지", "내일부터 일주일" and "10월 20일 2박 3일" (one day), "10월 20일부터 5일 휴가" (until November 5), and "이번 주 월요일" written later in the week (next week's).
+- Parser, newly read: deadlines ("이번 달까지", "12월까지 제출", "연말까지"). "3시에서 5시로" is 5시. "다음 주 월, 수 수업" and "내일이나 모레" are marked "날짜 확인".
+- Words that belong to the time no longer stay in the title: "낮 12시 치과" is "치과", "3시쯤에 전화" is "전화". "쉬는 날 등산" keeps its "날".
+- 말로 고치기: "7시로 미뤄" on an evening item is 19:00, not 07:00; "끝나는 시간 30분 늦춰" moves only the end; "장소는 그대로 하고 3시로" leaves the place alone. It also reads "2시간으로 늘려", "시간 미정으로", "장소는 강남역", "회사 분류로" and "알림 30분 전으로", and says so when nothing would change.
+- ICS: an item on "매달 말일" falls on the last day of every month in other calendars too; before, they left out the months without that day. Importing reads the last day, "first Monday" as Outlook writes it, and repeating to-dos.
+- Search ignores spaces ("정기검진" finds "정기 검진") and takes several words ("치과 강남").
+- A monthly repeat on the last day is shown as "매월 말일", not "매월 31일".
+- MCP: a sentence with two items is saved as two, as in the app.
+- Faster with many items: completing one no longer compares the whole board, and coming back to the window rebuilds nothing when nothing changed. A refresh shows the sync folder first and Google Drive after it, so an item added through MCP is there at once.
+
 ## 0.2.38 (2026-12-31)
 
 - Reminders are on from the start. They were off until someone opened the setting, and nothing said so. Anyone who never touched the setting gets reminders after this update; one that was turned off stays off (마이페이지 → 알림).

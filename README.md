@@ -9,7 +9,7 @@
   <a href="https://github.com/centreject/malplan/releases/tag/v0.1.0"><img src="https://img.shields.io/github/v/tag/centreject/malplan?label=version&color=25c4c8" alt="version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f5b54a" alt="MIT"></a>
   <a href="https://github.com/centreject/malplan/actions/workflows/ci.yml"><img src="https://github.com/centreject/malplan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-1210%20passing-brightgreen" alt="1,210 tests">
+  <img src="https://img.shields.io/badge/tests-1332%20passing-brightgreen" alt="1,332 tests">
   <img src="https://img.shields.io/badge/AI-local%20(llama.cpp)-3b6ff5" alt="local AI">
   <img src="https://img.shields.io/badge/MCP-Claude%20%C2%B7%20Gemini%20%C2%B7%20Codex-8b5cf6" alt="MCP">
 </p>
@@ -22,7 +22,7 @@
 
 malplan은 일정과 할 일을 함께 관리하는 Windows 데스크톱 앱입니다. 날짜와 시간은 코드가 읽고 AI가 추측하지 않습니다. 내 PC에서 도는 작은 AI 모델은 제목·분류·장소만 정리합니다. 확인을 누르기 전에는 아무것도 저장되지 않습니다.
 
-**상태: v0.2.38 (베타).** Windows 10/11 x64. 설치 파일은 아직 코드 서명이 없고, 앱은 Releases에서 스스로 업데이트합니다.
+**상태: v0.2.39 (베타).** Windows 10/11 x64. 설치 파일은 아직 코드 서명이 없고, 앱은 Releases에서 스스로 업데이트합니다.
 
 <p align="center">
   <img src="docs/assets/main.png" width="860" alt="오늘·이번 주·이번 달을 한 화면에">
@@ -67,7 +67,7 @@ flowchart LR
 
 | 부분 | 정하는 쪽 |
 |---|---|
-| 날짜, 시간, 반복 | 규칙 기반 한국어 파서([`src/parse`](src/parse)). 공개 시험 문장 1,182건 기준 일정 표현 87.8% 정답 |
+| 날짜, 시간, 반복 | 규칙 기반 한국어 파서([`src/parse`](src/parse)). 공개 시험 문장 1,182건 기준 일정 표현 87.9% 정답 |
 | 제목, 종류, 분류, 장소 | 로컬 모델(또는 API)을 규칙으로 한 번 더 검사. 튜닝에 쓰지 않은 90문장 기준 약 98% 정답 |
 | 저장 | 사용자가 확인 화면에서 |
 
